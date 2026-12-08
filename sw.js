@@ -1,9 +1,9 @@
 // Service Worker: speichert die App-Dateien, damit sie ohne Internet startet.
 // Strategie: sofort aus dem Cache laden, im Hintergrund aktualisieren.
 // Neue Versionen erscheinen dadurch beim nächsten Öffnen der App.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const FILES = [
-  './', 'index.html', 'styles.css', 'db.js', 'app.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'db.js', 'workout.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

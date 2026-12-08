@@ -289,18 +289,6 @@ function normalizeItem(r) {
   };
 }
 
-function viewWorkout() {
-  setHeader('Training');
-  view.innerHTML = `<div class="empty"><p>Hier schreibst du bald deine Workouts mit:<br>Sätze, Wiederholungen, Gewicht, Pausentimer und die Werte vom letzten Mal.</p>
-    <p class="badge">Kommt in Schritt 2</p></div>`;
-}
-
-function viewHistory() {
-  setHeader('Verlauf');
-  view.innerHTML = `<div class="empty"><p>Hier erscheinen deine Trainings mit Zusammenfassung, Bestwerten und Fortschritt.</p>
-    <p class="badge">Kommt in Schritt 3</p></div>`;
-}
-
 function viewSettings() {
   setHeader('Mehr');
   const s = DB.get();
@@ -357,9 +345,10 @@ function viewSettings() {
 function route() {
   const [, page = 'plans', id] = location.hash.split('/');
   view.onclick = null;
+  view.oninput = null;
   document.querySelectorAll('.tabbar a').forEach((a) =>
     a.classList.toggle('active', a.dataset.tab === (page === 'plan' ? 'plans' : page)));
-  ({ plans: viewPlans, plan: () => viewPlan(id), workout: viewWorkout, history: viewHistory, settings: viewSettings }[page] || viewPlans)();
+  ({ plans: viewPlans, plan: () => viewPlan(id), workout: viewWorkout, history: () => viewHistory(id), settings: viewSettings }[page] || viewPlans)();
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);

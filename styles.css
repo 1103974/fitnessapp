@@ -92,3 +92,35 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 .picker-list button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
 .picker-group { color: var(--muted); font-size: 12px; text-transform: uppercase; margin: 12px 0 6px; }
 .badge { display: inline-block; background: #2d323e; color: var(--muted); font-size: 12px; border-radius: 8px; padding: 2px 7px; }
+
+/* ---------- Training ---------- */
+.set-grid { display: grid; grid-template-columns: 34px 1fr 1fr 1fr 44px; gap: 6px; align-items: center; margin-top: 6px; }
+.set-grid input { padding: 9px 6px; text-align: center; }
+.set-head span { font-size: 12px; color: var(--muted); text-align: center; }
+.set-no { text-align: center; color: var(--muted); font-weight: 600; }
+.check { padding: 9px 0; font-size: 18px; background: #2d323e; }
+.set-done input { background: rgba(60,207,122,.12); border-color: rgba(60,207,122,.35); }
+.set-done .check { background: var(--good); color: #0b2516; }
+.btn-good { background: var(--good); color: #0b2516; }
+.entry-done { outline: 1px solid rgba(60,207,122,.5); }
+.last-time { color: var(--muted); margin-top: 4px; }
+.suggestion { color: var(--accent); margin-top: 2px; }
+.recovery-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.recovery-pick button { display: flex; flex-direction: column; align-items: center; padding: 14px 4px; }
+.recovery-pick span { font-size: 12px; opacity: .85; }
+.rec-green { background: rgba(60,207,122,.2) !important; }
+.rec-yellow { background: rgba(255,200,60,.2) !important; }
+.rec-red { background: rgba(255,92,92,.2) !important; }
+.rec-card .small { margin-top: 2px; }
+#rest-bar {
+  position: fixed; left: 8px; right: 8px; bottom: calc(70px + var(--safe-bottom)); z-index: 6;
+  display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 14px;
+  background: #1f2d4d; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+}
+#rest-bar .rest-fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(79,140,255,.35); transition: width .25s linear; z-index: -1; }
+#rest-bar .rest-time { flex: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+#rest-bar button { padding: 6px 10px; font-size: 14px; background: rgba(255,255,255,.12); }
+.stats { display: flex; text-align: center; }
+.stats > div { flex: 1; }
+.stats strong { display: block; font-size: 22px; }
+.stats span { font-size: 12px; color: var(--muted); }
