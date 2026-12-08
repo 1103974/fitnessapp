@@ -347,8 +347,8 @@ function route() {
   view.onclick = null;
   view.oninput = null;
   document.querySelectorAll('.tabbar a').forEach((a) =>
-    a.classList.toggle('active', a.dataset.tab === (page === 'plan' ? 'plans' : page)));
-  ({ plans: viewPlans, plan: () => viewPlan(id), workout: viewWorkout, history: () => viewHistory(id), settings: viewSettings }[page] || viewPlans)();
+    a.classList.toggle('active', a.dataset.tab === ({ plan: 'plans', exercise: 'history' }[page] || page)));
+  ({ plans: viewPlans, plan: () => viewPlan(id), workout: viewWorkout, history: () => viewHistory(id), exercise: () => viewExercise(id), settings: viewSettings }[page] || viewPlans)();
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);

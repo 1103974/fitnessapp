@@ -124,3 +124,12 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 .stats > div { flex: 1; }
 .stats strong { display: block; font-size: 22px; }
 .stats span { font-size: 12px; color: var(--muted); }
+
+/* ---------- Auswertung ---------- */
+.delta { font-size: 12px; font-weight: 600; margin-left: 4px; color: var(--muted); }
+.delta.up { color: var(--good); }
+.delta.down { color: var(--danger); }
+.badge.pr { background: rgba(255,200,60,.18); color: #ffd25c; margin-left: 6px; }
+.highlight { background: linear-gradient(135deg, #1f2d4d, #1a1d24); line-height: 1.8; }
+.chart { width: 100%; height: auto; margin: 12px 0 4px; }
+.card a.small { color: var(--accent); text-decoration: none; display: inline-block; margin-top: 6px; }
