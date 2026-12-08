@@ -98,9 +98,11 @@ function viewHistory(id) {
   const s = DB.get();
   setHeader('Verlauf', { action: s.workouts.length ? '<button class="btn-small btn-primary" id="export-claude">Für Claude</button>' : '' });
   if (!s.workouts.length) {
-    view.innerHTML = `<div class="empty"><p>Noch keine Trainings gespeichert.</p></div>${goalsCardHtml()}${bodyCardHtml()}`;
+    view.innerHTML = `<div class="empty"><p>Noch keine Trainings gespeichert.</p></div>${goalsCardHtml()}${bodyMapHtml()}${muscleCardHtml()}${bodyCardHtml()}`;
     bindBodyCard();
     bindGoalsCard();
+    bindBodyMap();
+    bindMuscleCard();
     return;
   }
   const tw = weekSummary(0), lw = weekSummary(1);
