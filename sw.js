@@ -1,6 +1,7 @@
 // Service Worker: speichert die App-Dateien, damit sie ohne Internet startet.
-// Bei jeder Änderung an den Dateien VERSION erhöhen.
-const VERSION = 'v1';
+// Strategie: sofort aus dem Cache laden, im Hintergrund aktualisieren.
+// Neue Versionen erscheinen dadurch beim nächsten Öffnen der App.
+const VERSION = 'v2';
 const FILES = [
   './', 'index.html', 'styles.css', 'db.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -18,10 +19,16 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Cache zuerst, damit die App im Studio auch ohne Empfang sofort lädt.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request))
+    caches.open(VERSION).then(async (cache) => {
+      const hit = await cache.match(e.request, { ignoreSearch: true });
+      const update = fetch(e.request)
+        .then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; })
+        .catch(() => hit);
+      if (hit) { e.waitUntil(update); return hit; }
+      return update;
+    })
   );
 });

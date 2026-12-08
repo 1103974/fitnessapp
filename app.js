@@ -18,17 +18,29 @@ function sheet(html, { onOpen } = {}) {
   const form = $('#sheet-form');
   form.innerHTML = html;
   return new Promise((resolve) => {
-    let result = null;
-    form.onsubmit = (e) => {
-      const btn = e.submitter;
-      if (btn && btn.value === 'cancel') { result = null; return; }
-      result = Object.fromEntries(new FormData(form));
-      if (btn && btn.name) result[btn.name] = btn.value;
+    // Ergebnis direkt auflösen, statt auf das "close"-Event zu warten
+    // (das feuert nicht in allen Browsern zuverlässig).
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      dlg.onclose = dlg.oncancel = dlg.onclick = form.onsubmit = null;
+      if (dlg.open) dlg.close();
+      resolve(value);
     };
-    dlg.onclose = () => resolve(result);
-    dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const btn = e.submitter;
+      if (btn && btn.value === 'cancel') return finish(null);
+      const result = Object.fromEntries(new FormData(form));
+      if (btn && btn.name) result[btn.name] = btn.value;
+      finish(result);
+    };
+    dlg.oncancel = () => finish(null);
+    dlg.onclose = () => finish(null);
+    dlg.onclick = (e) => { if (e.target === dlg) finish(null); };
     dlg.showModal();
-    if (onOpen) onOpen(form, (value) => { result = value; dlg.close(); });
+    if (onOpen) onOpen(form, finish);
   });
 }
 
@@ -96,7 +108,7 @@ function pickExercise() {
   }).then((r) => r && r.id);
 }
 
-function editItemSheet(it) {
+function editItemSheet(it, isNew = false) {
   const ex = DB.exercise(it.exerciseId);
   return sheet(`
     <h2>${esc(ex ? ex.name : 'Übung')}</h2>
@@ -110,7 +122,7 @@ function editItemSheet(it) {
     </div>
     <label>Notiz</label><input name="note" value="${esc(it.note)}" placeholder="z. B. Sitzhöhe 4">
     <button class="btn-block btn-primary" value="save" name="action">Speichern</button>
-    <button class="btn-block btn-danger" value="delete" name="action" formnovalidate>Aus dem Tag entfernen</button>
+    ${isNew ? '' : '<button class="btn-block btn-danger" value="delete" name="action" formnovalidate>Aus dem Tag entfernen</button>'}
     <button class="btn-block" value="cancel" formnovalidate>Abbrechen</button>`);
 }
 
@@ -183,7 +195,7 @@ function viewPlan(id) {
       const exId = await pickExercise();
       if (!exId) return;
       const it = { id: DB.uid(), exerciseId: exId, sets: 3, reps: '8-12', weight: '', rest: 90, note: '' };
-      const r = await editItemSheet(it);
+      const r = await editItemSheet(it, true);
       if (!r || r.action !== 'save') return;
       Object.assign(it, normalizeItem(r));
       day.items.push(it);
