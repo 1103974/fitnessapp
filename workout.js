@@ -270,6 +270,7 @@ function viewActive() {
       ${allDone ? '<button class="btn btn-primary" data-act="finish">Training beenden</button>'
         : `<button class="btn" data-act="next" ${ci >= a.entries.length - 1 ? 'disabled' : ''}>Weiter ›</button>`}
     </div>
+    <div style="height:28px"></div>
     <div class="w-progress"><div style="width:${total ? (100 * doneCount) / total : 0}%"></div></div>`;
   Rest.render();
   const act = $('.ex-tile.active');
@@ -397,7 +398,12 @@ function viewActive() {
     } else if (act === 'rir') {
       const si = Number(b.dataset.s);
       const cur = en.sets[si].rir;
-      en.sets[si].rir = cur == null ? 0 : cur >= 4 ? null : cur + 1;
+      const r = await sheet(`<h2>RIR Satz ${si + 1}</h2><p class="muted small">Wie viele Wiederholungen wären noch gegangen?</p>
+        <div class="rir-pick">${[0, 1, 2, 3, 4, 5].map((n) => `<button name="v" value="${n}" class="${cur === n ? 'btn-primary' : ''}">${n}${n === 5 ? '+' : ''}</button>`).join('')}</div>
+        <button class="btn-block" name="v" value="">Leeren</button>
+        <button class="btn-block" value="cancel">Abbrechen</button>`);
+      if (!r) return;
+      en.sets[si].rir = r.v === '' ? null : Number(r.v);
     } else if (act === 'add-set') {
       const last = en.sets[en.sets.length - 1];
       en.sets.push({ weight: last ? last.weight : null, reps: null, rir: null, done: false });
