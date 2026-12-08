@@ -388,5 +388,20 @@ route();
 
 // ---------- Offline ----------
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Update-Hinweis: Sobald eine neue Version übernommen wurde, Banner zum Neuladen zeigen
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdateBanner(); });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    // beim Zurückkehren in die App nach Updates suchen
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+
+function showUpdateBanner() {
+  if ($('#update-banner')) return;
+  const b = document.createElement('button');
+  b.id = 'update-banner';
+  b.innerHTML = '✨ Neue Version verfügbar – <strong>tippen zum Aktualisieren</strong>';
+  b.onclick = () => location.reload();
+  document.body.appendChild(b);
 }

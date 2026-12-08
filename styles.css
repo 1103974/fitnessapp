@@ -245,3 +245,25 @@ button.set-no.drop { color: #ff9f43; }
 .fs-highlight { margin-top: 12px; background: rgba(242,207,74,.14); color: #ffd25c; border-radius: 12px; padding: 12px; font-weight: 600; }
 .fs-btn { margin-top: 24px; width: 100%; padding: 16px; font-size: 17px; }
 @keyframes pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+
+/* ---------- Muskelfarben & Animationen ---------- */
+.ex-tile { color: color-mix(in srgb, var(--gc, #7fd6e0) 55%, #3a404c); background: color-mix(in srgb, var(--gc, #7fd6e0) 10%, var(--card)); transition: transform .2s, background .2s; }
+.ex-tile.active { color: var(--gc, #7fd6e0); background: color-mix(in srgb, var(--gc, #7fd6e0) 22%, var(--card)); outline: 2px solid var(--gc, #4fb8c4); transform: scale(1.05); }
+.ex-tile.done { color: color-mix(in srgb, var(--gc, #7fd6e0) 30%, #2a2f3a); }
+.ex-tile .tick { color: var(--gc, #7fd6e0); }
+.ex-tile.pop .tick { animation: pop .5s ease-out; }
+.ex-strip { scroll-behavior: smooth; }
+.ex-page.from-right { animation: slideL .28s ease-out; }
+.ex-page.from-left { animation: slideR .28s ease-out; }
+@keyframes slideL { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes slideR { from { transform: translateX(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.set-grid.pop .check { animation: pop .4s ease-out; }
+.set-grid.pop input { animation: flash .6s ease-out; }
+@keyframes flash { from { background: rgba(127,214,224,.35); } to { background: transparent; } }
+.check, .rir, .chip, .btn, button { transition: transform .1s; }
+button:active { transform: scale(.95); }
+@property --p { syntax: '<number>'; inherits: false; initial-value: 0; }
+.rest-ring { transition: --p .3s linear; }
+.rest-pill.running .rest-txt { animation: none; }
+#update-banner { position: fixed; left: 12px; right: 12px; top: calc(8px + var(--safe-top)); z-index: 60; background: var(--accent); color: #fff; border-radius: 14px; padding: 12px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: slideDown .3s ease-out; }
+@keyframes slideDown { from { transform: translateY(-120%); } to { transform: none; } }

@@ -223,6 +223,10 @@ const EQUIP_ICONS = {
   body: '<circle cx="32" cy="11" r="6"/><rect x="28" y="19" width="8" height="20" rx="3"/><rect x="14" y="21" width="36" height="5" rx="2.5"/><rect x="26" y="38" width="5" height="20" rx="2.5"/><rect x="33" y="38" width="5" height="20" rx="2.5"/>',
   cardio: '<path d="M32 54 C10 40 6 28 10 20 C14 11 26 10 32 20 C38 10 50 11 54 20 C58 28 54 40 32 54Z"/><path d="M14 32 h10 l4 -8 l6 16 l4 -8 h12" fill="none" stroke="#0f1115" stroke-width="3"/>',
 };
+// Farbe je Muskelgruppe (für die Symbolleiste)
+const GROUP_COLORS = { Brust: '#ff7a7a', Rücken: '#5b9bff', Beine: '#3ccf7a', Schultern: '#f2cf4a', Arme: '#b48cff', Rumpf: '#ff9f43', Cardio: '#ff5c8a', Eigene: '#7fd6e0' };
+const groupColor = (ex) => GROUP_COLORS[(ex && ex.group) || 'Eigene'] || '#7fd6e0';
+
 const EQUIP_LABEL = { dumbbell: 'Kurzhanteln', barbell: 'Langhantel', cable: 'Kabelzug', machine: 'Maschine', body: 'Körpergewicht', cardio: 'Cardio' };
 
 function equipKind(ex, en) {
@@ -277,11 +281,13 @@ function viewActive() {
 
   view.innerHTML = `
     <div class="ex-strip" id="ex-strip">
-      ${a.entries.map((x, i) => `<button class="ex-tile ${i === ci ? 'active' : ''} ${entryDone(x) ? 'done' : ''} ${x.ss ? 'ss' : ''} ${x.ss && a.entries[i + 1] && a.entries[i + 1].ss === x.ss ? 'ss-link' : ''}" data-act="goto" data-i="${i}" aria-label="${esc(x.name)}">
+      ${a.entries.map((x, i) => `<button class="ex-tile ${i === ci ? 'active' : ''} ${entryDone(x) ? 'done' : ''} ${x.ss ? 'ss' : ''} ${x.ss && a.entries[i + 1] && a.entries[i + 1].ss === x.ss ? 'ss-link' : ''} ${window._popTile === x.id ? 'pop' : ''}" style="--gc:${groupColor(DB.exercise(x.exerciseId))}" data-act="goto" data-i="${i}" aria-label="${esc(x.name)}">
         ${iconSvg(equipKind(DB.exercise(x.exerciseId), x))}${entryDone(x) ? '<span class="tick">✓</span>' : ''}</button>`).join('')}
       <button class="ex-tile add" data-act="add-ex" aria-label="Übung hinzufügen">＋</button>
     </div>
+    <div class="ex-page ${window._lastIdx == null || window._lastIdx === ci ? '' : window._lastIdx < ci ? 'from-right' : 'from-left'}">
     ${en ? currentHtml(en, ci, a) : '<div class="empty">Keine Übungen. Füge eine über ＋ hinzu.</div>'}
+    </div>
     ${rec && ci === 0 && !doneCount ? `<div class="card rec-card rec-${a.recovery}"><strong>WHOOP ${rec.label}${a.recoveryPct != null ? ' · ' + a.recoveryPct + ' %' : ''}</strong><div class="small">${rec.hint}</div></div>` : ''}
     <div class="ex-nav">
       <button class="btn" data-act="prev" ${ci === 0 ? 'disabled' : ''}>‹ Zurück</button>
@@ -289,7 +295,15 @@ function viewActive() {
         : `<button class="btn" data-act="next" ${ci >= a.entries.length - 1 ? 'disabled' : ''}>Weiter ›</button>`}
     </div>
     <div style="height:28px"></div>
-    <div class="w-progress"><div style="width:${total ? (100 * doneCount) / total : 0}%"></div></div>`;
+    <div class="w-progress"><div style="width:${window._lastProg ?? 0}%"></div></div>`;
+  // Fortschritt und Animationen: vom alten Stand aus weiterlaufen lassen
+  const prog = total ? (100 * doneCount) / total : 0;
+  requestAnimationFrame(() => { const pb = $('.w-progress div'); if (pb) pb.style.width = prog + '%'; });
+  window._lastProg = prog;
+  window._lastIdx = ci;
+  window._popTile = null;
+  window._popSet = null;
+  keepAwake(true);
   Rest.resume();
   Rest.render();
   const act = $('.ex-tile.active');
@@ -403,6 +417,8 @@ function viewActive() {
         if (set.weight == null) set.weight = prev && prev.weight != null ? prev.weight : en.suggestion?.weight ?? null;
         if (set.reps == null) set.reps = en.suggestion?.reps ?? null;
         set.done = true;
+        window._popSet = `${ci}-${si}`;
+        if (entryDone(en)) window._popTile = en.id;
         DB.save();
         const mem = ssMembers(a, en);
         if (mem.length > 1) {
@@ -529,7 +545,22 @@ function viewActive() {
 }
 
 // Kopfzeile nach dem Training wieder normal machen
+// Bildschirm wach halten, solange ein Training läuft (Screen Wake Lock API)
+let _wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !_wakeLock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      _wakeLock = await navigator.wakeLock.request('screen');
+      _wakeLock.addEventListener('release', () => { _wakeLock = null; });
+    } else if (!on && _wakeLock) { await _wakeLock.release(); _wakeLock = null; }
+  } catch { _wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && DB.get().active && location.hash.startsWith('#/workout')) keepAwake(true);
+});
+
 function resetTop() {
+  if (!(DB.get().active && location.hash.startsWith('#/workout'))) keepAwake(false);
   const top = $('.topbar');
   top.classList.remove('workout-top');
   const m = $('#w-menu'); if (m) m.remove();
@@ -573,7 +604,7 @@ function currentHtml(en, ei, a) {
     ${last || sg ? `<div class="hint-box">${last ? `<div>${esc(last)}</div>` : ''}${sg ? `<div class="suggestion">Vorschlag: ${fmtNum(sg.weight)} kg × ${sg.reps}${sg.reason ? ' · ' + esc(sg.reason) : ''}</div>` : ''}</div>` : ''}
     <div class="card set-card">
       <div class="set-grid set-head"><span>#</span><span>Wdh.</span><span>KG${kind === 'dumbbell' ? '<small>pro Seite</small>' : ''}</span><span>RIR</span><span></span></div>
-      ${en.sets.map((x, si) => `<div class="set-grid ${x.done ? 'set-done' : ''}">
+      ${en.sets.map((x, si) => `<div class="set-grid ${x.done ? 'set-done' : ''} ${window._popSet === `${ei}-${si}` ? 'pop' : ''}">
         <button class="set-no ${x.drop ? 'drop' : ''}" data-act="drop" data-s="${si}" aria-label="Dropsatz umschalten">${x.drop ? 'D' : si + 1}</button>
         <input data-e="${ei}" data-s="${si}" data-f="reps" inputmode="numeric" value="${fmtNum(x.reps)}" placeholder="${sg ? sg.reps : ''}">
         <input data-e="${ei}" data-s="${si}" data-f="weight" inputmode="decimal" value="${fmtNum(x.weight)}" placeholder="${fmtNum(sg ? sg.weight : '')}">

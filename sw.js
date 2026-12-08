@@ -1,14 +1,15 @@
 // Service Worker: speichert die App-Dateien, damit sie ohne Internet startet.
 // Strategie: sofort aus dem Cache laden, im Hintergrund aktualisieren.
 // Neue Versionen erscheinen dadurch beim nächsten Öffnen der App.
-const VERSION = 'v22';
+const VERSION = 'v23';
 const FILES = [
   './', 'index.html', 'styles.css', 'db.js', 'workout.js', 'stats.js', 'goals.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' umgeht den HTTP-Cache, damit wirklich die neuen Dateien gespeichert werden
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
