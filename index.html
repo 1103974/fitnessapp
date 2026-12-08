@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Training">
+  <title>Training</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="back" class="icon-btn" hidden aria-label="Zurück">‹</button>
+    <h1 id="title">Training</h1>
+    <span id="top-action"></span>
+  </header>
+
+  <main id="view"></main>
+
+  <nav class="tabbar">
+    <a href="#/plans" data-tab="plans"><span>📋</span>Pläne</a>
+    <a href="#/workout" data-tab="workout"><span>🏋️</span>Training</a>
+    <a href="#/history" data-tab="history"><span>📈</span>Verlauf</a>
+    <a href="#/settings" data-tab="settings"><span>⚙️</span>Mehr</a>
+  </nav>
+
+  <dialog id="sheet"><form method="dialog" id="sheet-form"></form></dialog>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

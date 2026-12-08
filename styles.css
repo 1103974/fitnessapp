@@ -1,0 +1,94 @@
+:root {
+  --bg: #0f1115;
+  --card: #1a1d24;
+  --card2: #232731;
+  --text: #f2f3f5;
+  --muted: #9aa0ab;
+  --accent: #4f8cff;
+  --good: #3ccf7a;
+  --danger: #ff5c5c;
+  --radius: 14px;
+  --safe-top: env(safe-area-inset-top);
+  --safe-bottom: env(safe-area-inset-bottom);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  min-height: 100dvh;
+  padding-bottom: calc(64px + var(--safe-bottom));
+}
+.topbar {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 8px;
+  padding: calc(10px + var(--safe-top)) 16px 10px;
+  background: rgba(15,17,21,.92); backdrop-filter: blur(12px);
+  border-bottom: 1px solid #22252d;
+}
+.topbar h1 { flex: 1; font-size: 20px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { background: none; border: 0; color: var(--accent); font-size: 30px; line-height: 1; padding: 0 6px 0 0; }
+main { padding: 16px; max-width: 640px; margin: 0 auto; }
+.tabbar {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
+  display: flex; background: rgba(20,22,28,.96); backdrop-filter: blur(12px);
+  border-top: 1px solid #22252d; padding-bottom: var(--safe-bottom);
+}
+.tabbar a {
+  flex: 1; text-align: center; color: var(--muted); text-decoration: none;
+  font-size: 11px; padding: 8px 0 6px;
+}
+.tabbar a span { display: block; font-size: 22px; }
+.tabbar a.active { color: var(--accent); }
+
+.card { background: var(--card); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+.card h2, .card h3 { margin: 0 0 6px; font-size: 17px; }
+.list-item {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--card); border-radius: var(--radius); padding: 14px; margin-bottom: 10px;
+  color: inherit; text-decoration: none;
+}
+.list-item .grow { flex: 1; min-width: 0; }
+.list-item .chev { color: var(--muted); font-size: 22px; }
+.muted { color: var(--muted); font-size: 14px; }
+.small { font-size: 13px; }
+.section-title { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .05em; margin: 20px 4px 8px; }
+.empty { text-align: center; color: var(--muted); padding: 40px 16px; }
+
+button, .btn {
+  font: inherit; border: 0; border-radius: 12px; padding: 12px 16px;
+  background: var(--card2); color: var(--text); cursor: pointer;
+}
+.btn-primary { background: var(--accent); color: #fff; font-weight: 600; }
+.btn-danger { background: transparent; color: var(--danger); }
+.btn-block { display: block; width: 100%; margin-top: 10px; }
+.btn-small { padding: 6px 10px; font-size: 14px; border-radius: 10px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > * { flex: 1; }
+
+input, select, textarea {
+  font: inherit; font-size: 16px; /* verhindert Zoom auf iOS */
+  width: 100%; padding: 11px 12px; border-radius: 10px;
+  border: 1px solid #2c303a; background: var(--card2); color: var(--text);
+}
+label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+
+.ex-row {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--card2); border-radius: 12px; padding: 10px 12px; margin-top: 8px;
+}
+.ex-row .grow { flex: 1; min-width: 0; }
+.ex-row .tools { display: flex; gap: 4px; }
+.ex-row .tools button { padding: 6px 9px; font-size: 14px; background: #2d323e; }
+
+dialog {
+  border: 0; border-radius: 18px 18px 0 0; padding: 0; margin: auto auto 0;
+  width: 100%; max-width: 640px; max-height: 88dvh;
+  background: var(--card); color: var(--text);
+}
+dialog::backdrop { background: rgba(0,0,0,.55); }
+#sheet-form { padding: 18px 16px calc(18px + var(--safe-bottom)); overflow-y: auto; max-height: 88dvh; }
+#sheet-form h2 { margin: 0 0 8px; font-size: 18px; }
+.picker-list { max-height: 50dvh; overflow-y: auto; margin-top: 8px; }
+.picker-list button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+.picker-group { color: var(--muted); font-size: 12px; text-transform: uppercase; margin: 12px 0 6px; }
+.badge { display: inline-block; background: #2d323e; color: var(--muted); font-size: 12px; border-radius: 8px; padding: 2px 7px; }

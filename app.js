@@ -1,0 +1,353 @@
+// Einfache Single-Page-App ohne Framework, Routing über den URL-Hash.
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const view = $('#view');
+
+// ---------- UI-Helfer ----------
+function setHeader(title, { back = null, action = '' } = {}) {
+  $('#title').textContent = title;
+  const b = $('#back');
+  b.hidden = !back;
+  b.onclick = back ? () => (location.hash = back) : null;
+  $('#top-action').innerHTML = action;
+}
+
+// Öffnet ein Bottom-Sheet. Gibt ein Promise mit den Formularwerten zurück (oder null bei Abbruch).
+function sheet(html, { onOpen } = {}) {
+  const dlg = $('#sheet');
+  const form = $('#sheet-form');
+  form.innerHTML = html;
+  return new Promise((resolve) => {
+    let result = null;
+    form.onsubmit = (e) => {
+      const btn = e.submitter;
+      if (btn && btn.value === 'cancel') { result = null; return; }
+      result = Object.fromEntries(new FormData(form));
+      if (btn && btn.name) result[btn.name] = btn.value;
+    };
+    dlg.onclose = () => resolve(result);
+    dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+    dlg.showModal();
+    if (onOpen) onOpen(form, (value) => { result = value; dlg.close(); });
+  });
+}
+
+function confirmSheet(text, okLabel = 'Löschen') {
+  return sheet(`
+    <h2>${esc(text)}</h2>
+    <button class="btn-block btn-danger" value="ok" name="ok">${esc(okLabel)}</button>
+    <button class="btn-block" value="cancel">Abbrechen</button>`).then((r) => !!(r && r.ok));
+}
+
+function fmtRest(sec) {
+  sec = Number(sec) || 0;
+  if (!sec) return '';
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m ? `${m}:${String(s).padStart(2, '0')} min` : `${s} s`;
+}
+
+function itemSummary(it) {
+  const parts = [`${it.sets} × ${it.reps}`];
+  if (it.weight) parts.push(`${it.weight} kg`);
+  if (it.rest) parts.push(`Pause ${fmtRest(it.rest)}`);
+  return parts.join(' · ');
+}
+
+// ---------- Übungsauswahl ----------
+function pickExercise() {
+  const { exercises } = DB.get();
+  const render = (filter) => {
+    const f = filter.trim().toLowerCase();
+    const groups = {};
+    for (const ex of exercises) {
+      if (f && !ex.name.toLowerCase().includes(f)) continue;
+      (groups[ex.group] ||= []).push(ex);
+    }
+    let html = '';
+    for (const [g, list] of Object.entries(groups)) {
+      html += `<div class="picker-group">${esc(g)}</div>`;
+      html += list.sort((a, b) => a.name.localeCompare(b.name, 'de'))
+        .map((ex) => `<button type="button" data-id="${ex.id}">${esc(ex.name)}</button>`).join('');
+    }
+    if (f && !exercises.some((e) => e.name.toLowerCase() === f)) {
+      html += `<button type="button" class="btn-primary" data-new="1">+ „${esc(filter.trim())}“ als neue Übung</button>`;
+    }
+    return html || '<p class="muted">Keine Übung gefunden.</p>';
+  };
+  return sheet(`
+    <h2>Übung wählen</h2>
+    <input id="ex-search" placeholder="Suchen oder neue Übung eingeben" autocomplete="off">
+    <div class="picker-list" id="ex-list">${render('')}</div>
+    <button class="btn-block" value="cancel">Abbrechen</button>`, {
+    onOpen(form, done) {
+      const input = $('#ex-search', form), list = $('#ex-list', form);
+      input.oninput = () => (list.innerHTML = render(input.value));
+      list.onclick = (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.new) {
+          const ex = { id: DB.uid(), name: input.value.trim(), group: 'Eigene', custom: true };
+          DB.get().exercises.push(ex);
+          DB.save();
+          done({ id: ex.id });
+        } else done({ id: b.dataset.id });
+      };
+    },
+  }).then((r) => r && r.id);
+}
+
+function editItemSheet(it) {
+  const ex = DB.exercise(it.exerciseId);
+  return sheet(`
+    <h2>${esc(ex ? ex.name : 'Übung')}</h2>
+    <div class="row">
+      <div><label>Sätze</label><input name="sets" type="number" inputmode="numeric" min="1" value="${esc(it.sets)}" required></div>
+      <div><label>Wiederholungen</label><input name="reps" inputmode="numeric" value="${esc(it.reps)}" placeholder="z. B. 8-12" required></div>
+    </div>
+    <div class="row">
+      <div><label>Startgewicht (kg)</label><input name="weight" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(it.weight)}"></div>
+      <div><label>Pause (Sek.)</label><input name="rest" type="number" inputmode="numeric" step="15" min="0" value="${esc(it.rest)}"></div>
+    </div>
+    <label>Notiz</label><input name="note" value="${esc(it.note)}" placeholder="z. B. Sitzhöhe 4">
+    <button class="btn-block btn-primary" value="save" name="action">Speichern</button>
+    <button class="btn-block btn-danger" value="delete" name="action" formnovalidate>Aus dem Tag entfernen</button>
+    <button class="btn-block" value="cancel" formnovalidate>Abbrechen</button>`);
+}
+
+// ---------- Ansichten ----------
+function viewPlans() {
+  setHeader('Trainingspläne', { action: '<button class="btn-small btn-primary" id="new-plan">+ Neu</button>' });
+  const { plans } = DB.get();
+  view.innerHTML = plans.length
+    ? plans.map((p) => {
+        const exCount = p.days.reduce((n, d) => n + d.items.length, 0);
+        return `<a class="list-item" href="#/plan/${p.id}">
+          <div class="grow"><strong>${esc(p.name)}</strong>
+          <div class="muted">${p.days.length} Trainingstag${p.days.length === 1 ? '' : 'e'} · ${exCount} Übungen</div></div>
+          <span class="chev">›</span></a>`;
+      }).join('')
+    : `<div class="empty"><p>Noch keine Trainingspläne.</p><p>Lege deinen ersten Plan an, z. B. „Push/Pull/Beine“ oder „Ganzkörper 3×“.</p></div>`;
+  $('#new-plan').onclick = async () => {
+    const r = await sheet(`
+      <h2>Neuer Plan</h2>
+      <label>Name</label><input name="name" required placeholder="z. B. Oberkörper/Unterkörper">
+      <label>Trainingstage (einer pro Zeile)</label>
+      <textarea name="days" rows="3" placeholder="Tag A&#10;Tag B"></textarea>
+      <button class="btn-block btn-primary" value="ok">Anlegen</button>
+      <button class="btn-block" value="cancel" formnovalidate>Abbrechen</button>`);
+    if (!r || !r.name.trim()) return;
+    const dayNames = r.days.split('\n').map((s) => s.trim()).filter(Boolean);
+    const plan = {
+      id: DB.uid(), name: r.name.trim(), createdAt: new Date().toISOString(),
+      days: (dayNames.length ? dayNames : ['Tag A']).map((name) => ({ id: DB.uid(), name, items: [] })),
+    };
+    DB.get().plans.push(plan);
+    DB.save();
+    location.hash = `#/plan/${plan.id}`;
+  };
+}
+
+function viewPlan(id) {
+  const plan = DB.plan(id);
+  if (!plan) return (location.hash = '#/plans');
+  setHeader(plan.name, { back: '#/plans', action: '<button class="btn-small" id="plan-menu">•••</button>' });
+
+  view.innerHTML = plan.days.map((d, di) => `
+    <div class="card" data-day="${d.id}">
+      <div class="row"><h3 style="flex:1">${esc(d.name)}</h3>
+        <button class="btn-small" data-act="day-menu" style="flex:0">•••</button></div>
+      ${d.items.length ? '' : '<p class="muted small">Noch keine Übungen.</p>'}
+      ${d.items.map((it, ii) => {
+        const ex = DB.exercise(it.exerciseId);
+        return `<div class="ex-row" data-item="${it.id}">
+          <div class="grow" data-act="edit"><strong>${esc(ex ? ex.name : '(gelöschte Übung)')}</strong>
+            <div class="muted small">${esc(itemSummary(it))}${it.note ? ' · ' + esc(it.note) : ''}</div></div>
+          <div class="tools">
+            <button data-act="up" ${ii === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
+            <button data-act="down" ${ii === d.items.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
+          </div></div>`;
+      }).join('')}
+      <button class="btn-block btn-small" data-act="add">+ Übung hinzufügen</button>
+    </div>`).join('') + `<button class="btn-block" id="add-day">+ Trainingstag hinzufügen</button>`;
+
+  view.onclick = async (e) => {
+    const actEl = e.target.closest('[data-act]');
+    if (!actEl) return;
+    const dayEl = actEl.closest('[data-day]');
+    const day = plan.days.find((d) => d.id === dayEl.dataset.day);
+    const itemEl = actEl.closest('[data-item]');
+    const idx = itemEl ? day.items.findIndex((i) => i.id === itemEl.dataset.item) : -1;
+    const act = actEl.dataset.act;
+
+    if (act === 'add') {
+      const exId = await pickExercise();
+      if (!exId) return;
+      const it = { id: DB.uid(), exerciseId: exId, sets: 3, reps: '8-12', weight: '', rest: 90, note: '' };
+      const r = await editItemSheet(it);
+      if (!r || r.action !== 'save') return;
+      Object.assign(it, normalizeItem(r));
+      day.items.push(it);
+    } else if (act === 'edit') {
+      const it = day.items[idx];
+      const r = await editItemSheet(it);
+      if (!r) return;
+      if (r.action === 'delete') day.items.splice(idx, 1);
+      else Object.assign(it, normalizeItem(r));
+    } else if (act === 'up' || act === 'down') {
+      const j = act === 'up' ? idx - 1 : idx + 1;
+      [day.items[idx], day.items[j]] = [day.items[j], day.items[idx]];
+    } else if (act === 'day-menu') {
+      const di = plan.days.indexOf(day);
+      const r = await sheet(`
+        <h2>${esc(day.name)}</h2>
+        <label>Name</label><input name="name" value="${esc(day.name)}">
+        <button class="btn-block btn-primary" name="action" value="rename">Umbenennen</button>
+        ${di > 0 ? '<button class="btn-block" name="action" value="up">Tag nach oben</button>' : ''}
+        <button class="btn-block" name="action" value="copy">Tag duplizieren</button>
+        <button class="btn-block btn-danger" name="action" value="delete">Tag löschen</button>
+        <button class="btn-block" value="cancel">Abbrechen</button>`);
+      if (!r) return;
+      if (r.action === 'rename' && r.name.trim()) day.name = r.name.trim();
+      if (r.action === 'up') [plan.days[di - 1], plan.days[di]] = [plan.days[di], plan.days[di - 1]];
+      if (r.action === 'copy') {
+        plan.days.splice(di + 1, 0, { id: DB.uid(), name: day.name + ' (Kopie)', items: day.items.map((i) => ({ ...i, id: DB.uid() })) });
+      }
+      if (r.action === 'delete') {
+        if (!(await confirmSheet(`„${day.name}“ löschen?`))) return;
+        plan.days.splice(di, 1);
+      }
+    }
+    DB.save();
+    viewPlan(id);
+  };
+
+  $('#add-day').onclick = async () => {
+    const r = await sheet(`
+      <h2>Neuer Trainingstag</h2>
+      <label>Name</label><input name="name" required placeholder="z. B. Tag C – Beine">
+      <button class="btn-block btn-primary" value="ok">Hinzufügen</button>
+      <button class="btn-block" value="cancel" formnovalidate>Abbrechen</button>`);
+    if (!r || !r.name.trim()) return;
+    plan.days.push({ id: DB.uid(), name: r.name.trim(), items: [] });
+    DB.save();
+    viewPlan(id);
+  };
+
+  $('#plan-menu').onclick = async () => {
+    const r = await sheet(`
+      <h2>Plan bearbeiten</h2>
+      <label>Name</label><input name="name" value="${esc(plan.name)}">
+      <button class="btn-block btn-primary" name="action" value="rename">Umbenennen</button>
+      <button class="btn-block" name="action" value="copy">Plan duplizieren</button>
+      <button class="btn-block btn-danger" name="action" value="delete">Plan löschen</button>
+      <button class="btn-block" value="cancel">Abbrechen</button>`);
+    if (!r) return;
+    const s = DB.get();
+    if (r.action === 'rename' && r.name.trim()) plan.name = r.name.trim();
+    if (r.action === 'copy') {
+      const copy = structuredClone(plan);
+      copy.id = DB.uid(); copy.name += ' (Kopie)';
+      copy.days.forEach((d) => { d.id = DB.uid(); d.items.forEach((i) => (i.id = DB.uid())); });
+      s.plans.push(copy); DB.save();
+      return (location.hash = `#/plan/${copy.id}`);
+    }
+    if (r.action === 'delete') {
+      if (!(await confirmSheet(`Plan „${plan.name}“ löschen?`))) return;
+      s.plans.splice(s.plans.indexOf(plan), 1); DB.save();
+      return (location.hash = '#/plans');
+    }
+    DB.save();
+    viewPlan(id);
+  };
+}
+
+function normalizeItem(r) {
+  return {
+    sets: Math.max(1, parseInt(r.sets, 10) || 1),
+    reps: String(r.reps || '').trim() || '10',
+    weight: r.weight === '' ? '' : Number(String(r.weight).replace(',', '.')),
+    rest: parseInt(r.rest, 10) || 0,
+    note: String(r.note || '').trim(),
+  };
+}
+
+function viewWorkout() {
+  setHeader('Training');
+  view.innerHTML = `<div class="empty"><p>Hier schreibst du bald deine Workouts mit:<br>Sätze, Wiederholungen, Gewicht, Pausentimer und die Werte vom letzten Mal.</p>
+    <p class="badge">Kommt in Schritt 2</p></div>`;
+}
+
+function viewHistory() {
+  setHeader('Verlauf');
+  view.innerHTML = `<div class="empty"><p>Hier erscheinen deine Trainings mit Zusammenfassung, Bestwerten und Fortschritt.</p>
+    <p class="badge">Kommt in Schritt 3</p></div>`;
+}
+
+function viewSettings() {
+  setHeader('Mehr');
+  const s = DB.get();
+  const custom = s.exercises.filter((e) => e.custom);
+  view.innerHTML = `
+    <div class="section-title">Datensicherung</div>
+    <div class="card">
+      <p class="muted small">Alle Daten liegen nur auf diesem iPhone. Sichere sie ab und zu als Datei (z. B. in iCloud Drive).</p>
+      <button class="btn-block" id="export">Backup exportieren</button>
+      <button class="btn-block" id="import">Backup importieren</button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden>
+    </div>
+    <div class="section-title">Eigene Übungen (${custom.length})</div>
+    <div class="card">
+      ${custom.length ? custom.map((e) => `<div class="ex-row"><div class="grow">${esc(e.name)}</div>
+        <div class="tools"><button data-del="${e.id}">Löschen</button></div></div>`).join('') : '<p class="muted small">Neue Übungen legst du direkt bei der Übungsauswahl an.</p>'}
+    </div>
+    <p class="muted small" style="text-align:center">${s.exercises.length} Übungen · ${s.plans.length} Pläne · ${s.workouts.length} Trainings</p>`;
+
+  $('#export').onclick = async () => {
+    const name = `training-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const file = new File([DB.exportJSON()], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); } catch {}
+    } else {
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+  };
+  $('#import').onclick = () => $('#import-file').click();
+  $('#import-file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (!(await confirmSheet('Backup importieren? Deine aktuellen Daten werden ersetzt.', 'Importieren'))) return;
+    try { DB.importJSON(await f.text()); viewSettings(); }
+    catch (err) { await sheet(`<h2>Import fehlgeschlagen</h2><p>${esc(err.message)}</p><button class="btn-block" value="cancel">OK</button>`); }
+  };
+  view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    const ex = DB.exercise(b.dataset.del);
+    const used = s.plans.some((p) => p.days.some((d) => d.items.some((i) => i.exerciseId === ex.id)));
+    if (used) {
+      await sheet(`<h2>„${esc(ex.name)}“ wird noch in einem Plan verwendet.</h2><p class="muted">Entferne sie zuerst aus dem Plan.</p><button class="btn-block" value="cancel">OK</button>`);
+      return;
+    }
+    if (!(await confirmSheet(`„${ex.name}“ löschen?`))) return;
+    s.exercises.splice(s.exercises.indexOf(ex), 1);
+    DB.save();
+    viewSettings();
+  }));
+}
+
+// ---------- Router ----------
+function route() {
+  const [, page = 'plans', id] = location.hash.split('/');
+  view.onclick = null;
+  document.querySelectorAll('.tabbar a').forEach((a) =>
+    a.classList.toggle('active', a.dataset.tab === (page === 'plan' ? 'plans' : page)));
+  ({ plans: viewPlans, plan: () => viewPlan(id), workout: viewWorkout, history: viewHistory, settings: viewSettings }[page] || viewPlans)();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', route);
+route();
+
+// ---------- Offline ----------
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
