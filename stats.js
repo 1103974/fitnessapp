@@ -602,3 +602,74 @@ function bindMuscleCard() {
     DB.save(); route();
   };
 }
+
+// ---------- Abschluss-Screen nach dem Training ----------
+function showFinishScreen(w) {
+  const st = workoutStats(w), a = analyzeWorkout(w);
+  const hits = typeof goalsHitIn === 'function' ? goalsHitIn(w) : [];
+  const n = DB.get().workouts.length;
+  // stärkstes Highlight: erreichtes Ziel > größter e1RM-Sprung > Bestwert
+  let highlight = '';
+  if (hits.length) highlight = `🎯 Kraftziel erreicht: ${DB.exercise(hits[0].exerciseId)?.name || ''} ${goalLabel(hits[0])}`;
+  else {
+    const best = a.rows.filter((r) => r.delta != null && r.delta >= 0.5).sort((x, y) => y.delta - x.delta)[0];
+    const pr = a.rows.find((r) => r.prs.length);
+    if (pr) highlight = `🏆 Neuer Bestwert: ${pr.en.name} (${pr.prs.join(', ')})`;
+    else if (best) highlight = `📈 ${best.en.name}: +${fmtNum(Math.round(best.delta * 10) / 10)} kg e1RM`;
+  }
+  const prev = a.prev ? a.prev.st.volume : null;
+  const el = document.createElement('div');
+  el.id = 'finish-screen';
+  el.innerHTML = `<canvas id="confetti"></canvas>
+    <div class="fs-inner">
+      <div class="fs-emoji">💪</div>
+      <div class="fs-title">Geschafft!</div>
+      <div class="fs-sub">${esc(w.dayName)} · Training Nr. ${n}</div>
+      <div class="fs-stats">
+        <div><strong data-count="${st.min}">0</strong><span>Minuten</span></div>
+        <div><strong data-count="${st.sets}">0</strong><span>Sätze</span></div>
+        <div><strong data-count="${Math.round(st.volume)}" data-fmt="kg">0</strong><span>kg bewegt</span></div>
+        <div><strong data-count="${a.prCount}">0</strong><span>Bestwerte</span></div>
+      </div>
+      ${prev != null ? `<div class="fs-delta">${st.volume >= prev ? '▲' : '▼'} ${fmtKg(Math.abs(st.volume - prev))} kg Volumen im Vergleich zum letzten ${esc(w.dayName)}</div>` : ''}
+      ${highlight ? `<div class="fs-highlight">${esc(highlight)}</div>` : ''}
+      <button class="btn-primary fs-btn">Zur Auswertung</button>
+    </div>`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  // Zahlen hochzählen
+  const t0 = performance.now();
+  const nums = [...el.querySelectorAll('[data-count]')];
+  const tick = (t) => {
+    const p = Math.min(1, (t - t0) / 1200), e = 1 - (1 - p) ** 3;
+    for (const x of nums) { const v = Math.round(Number(x.dataset.count) * e); x.textContent = x.dataset.fmt ? fmtKg(v) : v; }
+    if (p < 1 && el.isConnected) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  confetti(el.querySelector('#confetti'));
+  if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+  const close = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 250); };
+  el.querySelector('.fs-btn').onclick = close;
+}
+
+function confetti(cv) {
+  const ctx = cv.getContext('2d');
+  const W = (cv.width = innerWidth * devicePixelRatio), H = (cv.height = innerHeight * devicePixelRatio);
+  const cols = ['#4f8cff', '#3ccf7a', '#f2cf4a', '#ff9f43', '#7fd6e0', '#b48cff'];
+  const ps = Array.from({ length: 140 }, () => ({
+    x: Math.random() * W, y: -Math.random() * H * 0.5, vx: (Math.random() - 0.5) * 3 * devicePixelRatio,
+    vy: (2 + Math.random() * 4) * devicePixelRatio, r: (4 + Math.random() * 5) * devicePixelRatio,
+    a: Math.random() * Math.PI, va: (Math.random() - 0.5) * 0.3, c: cols[Math.floor(Math.random() * cols.length)],
+  }));
+  const t0 = performance.now();
+  const step = (t) => {
+    if (!cv.isConnected) return;
+    ctx.clearRect(0, 0, W, H);
+    for (const p of ps) {
+      p.x += p.vx; p.y += p.vy; p.a += p.va; p.vy += 0.03 * devicePixelRatio;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); ctx.restore();
+    }
+    if (t - t0 < 4000) requestAnimationFrame(step); else ctx.clearRect(0, 0, W, H);
+  };
+  requestAnimationFrame(step);
+}

@@ -382,6 +382,7 @@ function viewActive() {
     DB.save();
     resetTop();
     location.hash = `#/history/${w.id}`;
+    if (typeof showFinishScreen === 'function') setTimeout(() => showFinishScreen(w), 50);
   }
 
   view.onclick = async (e) => {
