@@ -115,6 +115,7 @@ function viewHistory(id) {
     <div class="muted small" style="margin-top:8px">Trainingszeit ${tw.min} min${tw.cardioMin ? ` · davon Cardio ${fmtNum(tw.cardioMin)} min` : ''}</div>
     <div class="muted small">Vorwoche: ${lw.count} Trainings · ${lw.sets} Sätze · ${fmtKg(lw.volume)} kg ${deltaHtml(tw.volume, lw.count ? lw.volume : null, ' kg')}</div></div>
 
+    ${muscleCardHtml()}
     ${bodyCardHtml()}
 
     <div class="section-title">Trainings</div>
@@ -127,9 +128,10 @@ function viewHistory(id) {
     }).join('')}
 
     <div class="section-title">Fortschritt je Übung</div>
-    ${exIds.map((eid) => { const ex = DB.exercise(eid); return `<a class="list-item" href="#/exercise/${eid}"><div class="grow">${esc(ex ? ex.name : 'Übung')}</div><span class="chev">›</span></a>`; }).join('')}`;
+    ${exIds.map((eid) => { const ex = DB.exercise(eid); const st = stagnation(eid); return `<a class="list-item" href="#/exercise/${eid}"><div class="grow">${esc(ex ? ex.name : 'Übung')}${st ? '<div class="small stag-txt">⚠️ seit 3 Einheiten kein Fortschritt</div>' : ''}</div><span class="chev">›</span></a>`; }).join('')}`;
   $('#export-claude').onclick = exportForClaude;
   bindBodyCard();
+  bindMuscleCard();
 }
 
 function viewWorkoutSummary(id) {
@@ -165,6 +167,7 @@ function viewWorkoutSummary(id) {
           ${r && r.prs.length ? `<span class="badge pr" style="flex:0;white-space:nowrap">🏆 ${r.prs.join(', ')}</span>` : ''}</div>
         ${en.sets.map((x, i) => `<div class="small">${x.drop ? 'Dropsatz' : 'Satz ' + (i + 1)}: ${fmtNum(x.weight)} kg × ${x.reps ?? '–'}${x.rir != null ? ' · RIR ' + x.rir : ''}</div>`).join('')}
         ${r ? `<div class="muted small" style="margin-top:4px">e1RM ${fmtNum(Math.round(r.st.best * 10) / 10)} kg${r.prior && r.prior.last ? ' ' + deltaHtml(r.st.best, r.prior.last.st.best, ' kg') + ' zum letzten Mal' : ' · erstes Mal'}</div>` : ''}
+        ${(() => { const st = stagnation(en.exerciseId, new Date(new Date(w.startedAt).getTime() + 1000).toISOString()); return st ? '<div class="small stag-txt">⚠️ Seit 3 Einheiten kein Fortschritt – Deload, Tausch oder anderer Wdh-Bereich?</div>' : ''; })()}
         <a class="small" href="#/exercise/${en.exerciseId}">Verlauf ansehen ›</a>
       </div>`;
     }).join('')}
@@ -194,7 +197,8 @@ function viewExercise(id) {
   if (!pts.length) { view.innerHTML = '<div class="empty">Noch keine Daten.</div>'; return; }
   const best = Math.max(...pts.map((p) => p.st.best));
   const maxW = Math.max(...pts.map((p) => p.st.maxW));
-  view.innerHTML = `
+  const stg = stagnation(id);
+  view.innerHTML = `${stg ? stagnationHtml(stg, false) : ''}
     <div class="card"><div class="stats">
       <div><strong>${fmtNum(maxW)}</strong><span>max. kg</span></div>
       <div><strong>${fmtNum(Math.round(best * 10) / 10)}</strong><span>bestes e1RM</span></div>
@@ -472,4 +476,113 @@ function viewEditWorkout(id) {
     render();
   };
   render();
+}
+
+// ---------- Stagnation: 3 Einheiten ohne Fortschritt ----------
+// Vergleicht das beste e1RM der letzten 3 Einheiten mit der Einheit davor.
+function stagnation(exerciseId, beforeIso = null) {
+  const sess = [];
+  for (const w of DB.get().workouts) {
+    if (beforeIso && w.startedAt >= beforeIso) continue;
+    const en = w.entries.find((x) => x.exerciseId === exerciseId && !x.cardio && x.sets.some((y) => !y.drop));
+    if (en) sess.push({ at: w.startedAt, best: entryStats({ sets: en.sets.filter((y) => !y.drop) }).best });
+  }
+  if (sess.length < 4) return null;
+  const last3 = sess.slice(-3), before = sess[sess.length - 4];
+  const top = Math.max(...last3.map((x) => x.best));
+  if (top >= before.best + 0.5) return null;
+  return { since: last3[0].at, best: Math.max(before.best, top), count: 3 };
+}
+
+function stagnationHtml(st, withButton) {
+  return `<div class="stag-box">⚠️ <strong>Seit ${st.count} Einheiten kein Fortschritt</strong> (e1RM ~${fmtNum(Math.round(st.best))} kg).
+    <div class="small">Optionen: eine Einheit Deload mit −10 %, die Übung tauschen oder einen anderen Wdh-Bereich probieren. Prüfe auch Schlaf und WHOOP.</div>
+    ${withButton ? '<div class="row" style="margin-top:8px"><button class="btn-small" data-act="deload">Heute Deload (−10 %)</button><button class="btn-small" data-act="swap">Übung tauschen</button></div>' : ''}</div>`;
+}
+
+// ---------- Sätze pro Muskelgruppe ----------
+const MUSCLE_TARGETS = { Brust: [10, 20], Rücken: [10, 20], Beine: [10, 20], Schultern: [8, 16], Arme: [6, 14], Rumpf: [4, 10] };
+
+function muscleTargets() {
+  const t = DB.get().settings.muscleTargets || {};
+  return { ...MUSCLE_TARGETS, ...t };
+}
+
+function muscleSets(offset = 0) {
+  const ws = weekSummary(offset);
+  const counts = {};
+  for (const w of DB.get().workouts) {
+    const d = new Date(w.startedAt);
+    if (d < ws.start || d >= ws.end) continue;
+    for (const en of w.entries) {
+      if (en.cardio) continue;
+      const ex = DB.exercise(en.exerciseId);
+      const g = ex ? ex.group : 'Eigene';
+      if (g === 'Cardio') continue;
+      counts[g] = (counts[g] || 0) + en.sets.filter((x) => !x.drop).length;
+    }
+  }
+  return counts;
+}
+
+// Geplante Sätze pro Woche laut Plan (alle Trainingstage eines Plans = eine Woche)
+function plannedMuscleSets() {
+  const s = DB.get();
+  const nd = typeof nextDay === 'function' ? nextDay() : null;
+  const plan = nd ? nd.plan : s.plans[0];
+  const counts = {};
+  if (!plan) return counts;
+  for (const d of plan.days) for (const it of d.items) {
+    const ex = DB.exercise(it.exerciseId);
+    if (!ex || ex.group === 'Cardio' || /min/i.test(String(it.reps))) continue;
+    counts[ex.group] = (counts[ex.group] || 0) + (it.sets || 0);
+  }
+  return counts;
+}
+
+function muscleCardHtml() {
+  const cur = muscleSets(0), prev = muscleSets(1), plan = plannedMuscleSets(), tg = muscleTargets();
+  const groups = [...new Set([...Object.keys(tg), ...Object.keys(cur), ...Object.keys(plan)])].filter((g) => g !== 'Cardio');
+  const max = Math.max(20, ...groups.map((g) => Math.max(cur[g] || 0, plan[g] || 0, (tg[g] || [0, 0])[1])));
+  return `<div class="section-title">Sätze pro Muskelgruppe (diese Woche)</div>
+    <div class="card">
+      ${groups.map((g) => {
+        const n = cur[g] || 0, [lo, hi] = tg[g] || [10, 20];
+        const cls = n > hi ? 'over' : n >= lo ? 'ok' : 'under';
+        return `<div class="mg-row"><div class="mg-name">${esc(g)}</div>
+          <div class="mg-bar"><div class="mg-band" style="left:${(100 * lo) / max}%;width:${(100 * (hi - lo)) / max}%"></div>
+            ${plan[g] ? `<div class="mg-plan" style="left:${(100 * plan[g]) / max}%" title="Plan"></div>` : ''}
+            <div class="mg-fill ${cls}" style="width:${(100 * n) / max}%"></div></div>
+          <div class="mg-num">${n}<span class="muted">/${lo}–${hi}</span></div></div>`;
+      }).join('')}
+      <div class="muted small" style="margin-top:8px">Grün = im Zielbereich · Balken hinten = Zielbereich · Strich = Sätze laut Plan pro Woche · Vorwoche: ${groups.map((g) => `${g} ${prev[g] || 0}`).join(', ')}. Dropsätze zählen nicht.</div>
+      <button class="btn-block btn-small" id="mg-edit">Zielbereiche anpassen</button>
+    </div>`;
+}
+
+function bindMuscleCard() {
+  const b = $('#mg-edit');
+  if (!b) return;
+  b.onclick = async () => {
+    const tg = muscleTargets();
+    const r = await sheet(`<h2>Zielbereiche (Sätze/Woche)</h2>
+      ${Object.entries(tg).map(([g, [lo, hi]]) => `<div class="row"><div style="flex:1.4"><label>${esc(g)}</label></div>
+        <div><label>von</label><input name="lo_${esc(g)}" inputmode="numeric" value="${lo}"></div>
+        <div><label>bis</label><input name="hi_${esc(g)}" inputmode="numeric" value="${hi}"></div></div>`).join('')}
+      <button class="btn-block btn-primary" value="ok">Speichern</button>
+      <button class="btn-block" name="reset" value="1">Standardwerte</button>
+      <button class="btn-block" value="cancel">Abbrechen</button>`);
+    if (!r) return;
+    const s = DB.get();
+    if (r.reset) delete s.settings.muscleTargets;
+    else {
+      const out = {};
+      for (const g of Object.keys(tg)) {
+        const lo = parseNum(r['lo_' + g]), hi = parseNum(r['hi_' + g]);
+        if (lo != null && hi != null && hi >= lo) out[g] = [lo, hi];
+      }
+      s.settings.muscleTargets = out;
+    }
+    DB.save(); route();
+  };
 }

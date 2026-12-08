@@ -432,6 +432,14 @@ function viewActive() {
         <button class="btn-block" value="cancel">Abbrechen</button>`);
       if (!r) return;
       en.sets[si].rir = r.v === '' ? null : Number(r.v);
+    } else if (act === 'deload') {
+      if (en.suggestion && en.suggestion.weight) {
+        const ex = DB.exercise(en.exerciseId);
+        const lw = snapWeight(ex, Math.round(en.suggestion.weight * 0.9 * 2) / 2);
+        en.suggestion = { ...en.suggestion, weight: lw, reason: 'Deload −10 %' };
+        en.sets.forEach((x) => { if (!x.done) x.weight = null; });
+      }
+      en.deload = true;
     } else if (act === 'drop') {
       const x = en.sets[Number(b.dataset.s)];
       x.drop = !x.drop;
@@ -556,7 +564,10 @@ function currentHtml(en, ei, a) {
   }
   const sg = en.suggestion;
   const last = lastText(en.exerciseId);
+  const stg = typeof stagnation === 'function' ? stagnation(en.exerciseId) : null;
   return `${head}${chips}
+    ${stg && !en.deload ? stagnationHtml(stg, true) : ''}
+    ${en.deload ? '<div class="stag-box small">Deload aktiv: Gewicht −10 % für heute.</div>' : ''}
     ${last || sg ? `<div class="hint-box">${last ? `<div>${esc(last)}</div>` : ''}${sg ? `<div class="suggestion">Vorschlag: ${fmtNum(sg.weight)} kg × ${sg.reps}${sg.reason ? ' · ' + esc(sg.reason) : ''}</div>` : ''}</div>` : ''}
     <div class="card set-card">
       <div class="set-grid set-head"><span>#</span><span>Wdh.</span><span>KG${kind === 'dumbbell' ? '<small>pro Seite</small>' : ''}</span><span>RIR</span><span></span></div>

@@ -193,3 +193,19 @@ button.set-no.drop { color: #ff9f43; }
 .check-row input { width: 22px; height: 22px; }
 .backup-card { border: 1px solid rgba(242,207,74,.4); }
 .edit-grid { grid-template-columns: 34px 1fr 1fr 1fr 40px !important; }
+
+/* ---------- Stagnation & Muskelgruppen ---------- */
+.stag-box { background: rgba(255,159,67,.12); border: 1px solid rgba(255,159,67,.4); color: #ffbe7a; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+.stag-box .small { color: #e8c9a6; margin-top: 4px; }
+.stag-txt { color: #ffbe7a; margin-top: 4px; }
+.mg-row { display: grid; grid-template-columns: 76px 1fr 64px; gap: 8px; align-items: center; margin: 7px 0; }
+.mg-name { font-size: 14px; }
+.mg-bar { position: relative; height: 14px; background: #262a33; border-radius: 7px; overflow: hidden; }
+.mg-band { position: absolute; top: 0; bottom: 0; background: rgba(60,207,122,.18); }
+.mg-fill { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 4px; }
+.mg-fill.under { background: #f2cf4a; }
+.mg-fill.ok { background: var(--good); }
+.mg-fill.over { background: var(--danger); }
+.mg-plan { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .6; }
+.mg-num { font-size: 14px; font-weight: 700; text-align: right; }
+.mg-num span { font-weight: 400; font-size: 12px; }
