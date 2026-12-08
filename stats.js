@@ -111,8 +111,8 @@ function viewHistory(id) {
       <div><strong>${fmtKg(tw.volume)}</strong><span>kg bewegt</span></div>
       <div><strong>${tw.prs}</strong><span>Bestwerte</span></div>
     </div>
-    <div class="muted small" style="margin-top:8px">Vorwoche: ${lw.count} Trainings · ${lw.sets} Sätze · ${fmtKg(lw.volume)} kg ${deltaHtml(tw.volume, lw.count ? lw.volume : null, ' kg')}
-    · ${tw.min} min Training${tw.cardioMin ? ` · ${fmtNum(tw.cardioMin)} min Cardio` : ''}</div></div>
+    <div class="muted small" style="margin-top:8px">Trainingszeit ${tw.min} min${tw.cardioMin ? ` · davon Cardio ${fmtNum(tw.cardioMin)} min` : ''}</div>
+    <div class="muted small">Vorwoche: ${lw.count} Trainings · ${lw.sets} Sätze · ${fmtKg(lw.volume)} kg ${deltaHtml(tw.volume, lw.count ? lw.volume : null, ' kg')}</div></div>
 
     <div class="section-title">Trainings</div>
     ${[...s.workouts].reverse().map((w) => {
