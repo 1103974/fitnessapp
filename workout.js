@@ -177,10 +177,20 @@ const Rest = {
     this.end = Date.now() + sec * 1000;
     clearInterval(this.tick);
     this.tick = setInterval(() => this.render(), 250);
+    this.persist();
     this.render();
   },
-  add(sec) { if (this.end) { this.end = Math.max(Date.now(), this.end + sec * 1000); this.total = Math.max(1, this.total + sec); this.render(); } },
-  stop() { clearInterval(this.tick); this.end = 0; this.render(); },
+  // Pause im laufenden Training merken, damit sie ein Schließen der App übersteht
+  persist() { const a = DB.get().active; if (a) { a.restEnd = this.end; a.restTotal = this.total; DB.save(); } },
+  resume() {
+    const a = DB.get().active;
+    if (!this.end && a && a.restEnd > Date.now()) {
+      this.end = a.restEnd; this.total = a.restTotal || 90;
+      clearInterval(this.tick); this.tick = setInterval(() => this.render(), 250);
+    }
+  },
+  add(sec) { if (this.end) { this.end = Math.max(Date.now(), this.end + sec * 1000); this.total = Math.max(1, this.total + sec); this.persist(); this.render(); } },
+  stop() { clearInterval(this.tick); this.end = 0; this.persist(); this.render(); },
   running() { return this.end > Date.now(); },
   left() { return Math.max(0, Math.ceil((this.end - Date.now()) / 1000)); },
   render() {
@@ -272,6 +282,7 @@ function viewActive() {
     </div>
     <div style="height:28px"></div>
     <div class="w-progress"><div style="width:${total ? (100 * doneCount) / total : 0}%"></div></div>`;
+  Rest.resume();
   Rest.render();
   const act = $('.ex-tile.active');
   if (act) act.scrollIntoView({ inline: 'center', block: 'nearest' });
