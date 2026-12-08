@@ -115,7 +115,7 @@ function suggest(item, ex, recovery) {
   let reason = last ? '' : 'Startwert aus dem Plan';
   const goal = String(item.note || '').match(/Ziel\s+(\d+)\s*Wdh/);
   if (goal) reps = Math.min(hi, Math.max(lo, Number(goal[1])));
-  const done = last ? last.entry.sets.filter((s) => s.done && s.reps != null) : [];
+  const done = last ? last.entry.sets.filter((s) => s.done && s.reps != null && !s.drop) : [];
   if (last && done.length) {
     const lastW = Math.max(...done.map((s) => s.weight ?? 0));
     weight = lastW || weight;
@@ -158,6 +158,14 @@ function startWorkout(planId, dayId, recovery, recoveryPct) {
       sets: cardio ? [] : Array.from({ length: sg.sets }, () => ({ weight: null, reps: null, rir: null, done: false })),
     };
   });
+  // Supersätze: Übung mit "superset" ist mit der nächsten verbunden
+  let g = null;
+  entries.forEach((en, i) => {
+    const link = day && day.items[i].superset && i < entries.length - 1;
+    if (g || link) { g = g || DB.uid(); en.ss = g; }
+    if (!link) g = null;
+  });
+  if (recoveryPct != null) logBody({ whoop: recoveryPct });
   s.active = {
     id: DB.uid(), startedAt: new Date().toISOString(),
     planId, planName: plan ? plan.name : '', dayId, dayName: day ? day.name : 'Freies Training',
@@ -269,7 +277,7 @@ function viewActive() {
 
   view.innerHTML = `
     <div class="ex-strip" id="ex-strip">
-      ${a.entries.map((x, i) => `<button class="ex-tile ${i === ci ? 'active' : ''} ${entryDone(x) ? 'done' : ''}" data-act="goto" data-i="${i}" aria-label="${esc(x.name)}">
+      ${a.entries.map((x, i) => `<button class="ex-tile ${i === ci ? 'active' : ''} ${entryDone(x) ? 'done' : ''} ${x.ss ? 'ss' : ''} ${x.ss && a.entries[i + 1] && a.entries[i + 1].ss === x.ss ? 'ss-link' : ''}" data-act="goto" data-i="${i}" aria-label="${esc(x.name)}">
         ${iconSvg(equipKind(DB.exercise(x.exerciseId), x))}${entryDone(x) ? '<span class="tick">✓</span>' : ''}</button>`).join('')}
       <button class="ex-tile add" data-act="add-ex" aria-label="Übung hinzufügen">＋</button>
     </div>
@@ -395,6 +403,15 @@ function viewActive() {
         if (set.reps == null) set.reps = en.suggestion?.reps ?? null;
         set.done = true;
         DB.save();
+        const mem = ssMembers(a, en);
+        if (mem.length > 1) {
+          const k = mem.indexOf(ci);
+          const open = (i) => a.entries[i].sets.some((y) => !y.done);
+          const later = mem.slice(k + 1).find(open);
+          if (later != null) { viewActive(); setTimeout(() => { if (DB.get().active && a.current === ci) go(later); }, 450); return; }
+          const first = mem.find(open);
+          if (first != null) { Rest.start(en.target.rest || 90); viewActive(); setTimeout(() => { if (DB.get().active && a.current === ci) go(first); }, 700); return; }
+        }
         if (entryDone(en)) {
           // Übung fertig → zur nächsten offenen Übung blättern
           const next = a.entries.findIndex((x, i) => i > ci && !entryDone(x));
@@ -415,6 +432,17 @@ function viewActive() {
         <button class="btn-block" value="cancel">Abbrechen</button>`);
       if (!r) return;
       en.sets[si].rir = r.v === '' ? null : Number(r.v);
+    } else if (act === 'drop') {
+      const x = en.sets[Number(b.dataset.s)];
+      x.drop = !x.drop;
+    } else if (act === 'exnote') {
+      const ex = DB.exercise(en.exerciseId);
+      if (!ex) return;
+      const r = await sheet(`<h2>Notiz zu ${esc(ex.name)}</h2><p class="muted small">Wird bei jedem Training dieser Übung angezeigt, in allen Plänen.</p>
+        <textarea name="note" rows="3" placeholder="z. B. Sitzhöhe 4, Griff Position 2">${esc(ex.note || '')}</textarea>
+        <button class="btn-block btn-primary" value="ok">Speichern</button><button class="btn-block" value="cancel">Abbrechen</button>`);
+      if (!r) return;
+      ex.note = r.note.trim();
     } else if (act === 'add-set') {
       const last = en.sets[en.sets.length - 1];
       en.sets.push({ weight: last ? last.weight : null, reps: null, rir: null, done: false });
@@ -456,6 +484,9 @@ function viewActive() {
         const r = await sheet(`<h2>${esc(en.name)}</h2>
           ${ci > 0 ? '<button class="btn-block" name="action" value="up">Weiter nach vorne</button>' : ''}
           ${ci < a.entries.length - 1 ? '<button class="btn-block" name="action" value="down">Weiter nach hinten</button>' : ''}
+          ${en.ss ? '<button class="btn-block" name="action" value="unss">Aus dem Supersatz lösen</button>'
+            : ci < a.entries.length - 1 ? '<button class="btn-block" name="action" value="ss">Supersatz mit nächster Übung</button>' : ''}
+          <button class="btn-block" name="action" value="notes">Notiz zum Training</button>
           <button class="btn-block btn-danger" name="action" value="remove">Aus diesem Training entfernen</button>
           <button class="btn-block" value="cancel">Abbrechen</button>`);
         if (!r) return;
@@ -464,6 +495,13 @@ function viewActive() {
       if (action === 'up') { [a.entries[ci - 1], a.entries[ci]] = [a.entries[ci], a.entries[ci - 1]]; a.current = ci - 1; }
       if (action === 'down') { [a.entries[ci + 1], a.entries[ci]] = [a.entries[ci], a.entries[ci + 1]]; a.current = ci + 1; }
       if (action === 'remove') a.entries.splice(ci, 1);
+      if (action === 'notes') return notesSheet();
+      if (action === 'ss') { const nx = a.entries[ci + 1]; const gid = nx.ss || DB.uid(); en.ss = gid; nx.ss = gid; }
+      if (action === 'unss') {
+        const gid = en.ss; delete en.ss;
+        const rest = a.entries.filter((x) => x.ss === gid);
+        if (rest.length < 2) rest.forEach((x) => delete x.ss);
+      }
       if (action === 'equip') {
         const ex = DB.exercise(en.exerciseId);
         if (!ex || !(await equipSheet(ex))) return;
@@ -494,7 +532,7 @@ function currentHtml(en, ei, a) {
   const { title, sub } = splitName(en.name, kind);
   const t = en.target || {};
   const chips = `<div class="chips">
-      <button class="chip" data-act="notes" aria-label="Notiz">✎</button>
+      <button class="chip" data-act="exnote" aria-label="Notiz zur Übung">✎</button>
       <button class="chip" data-act="info" aria-label="Info">i</button>
       <button class="chip" data-act="swap">⇄ Tauschen</button>
       <button class="chip" data-act="history">📈 Historie</button>
@@ -502,7 +540,9 @@ function currentHtml(en, ei, a) {
       <button class="chip" data-act="menu" aria-label="Mehr">•••</button>
     </div>`;
   const head = `<div class="ex-head"><div class="ex-title">${esc(title)}</div><div class="ex-sub">${esc(sub)}</div>
-    <div class="muted small">${a.entries.length > 1 ? `Übung ${ei + 1} von ${a.entries.length} · ` : ''}Plan ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div></div>`;
+    <div class="muted small">${a.entries.length > 1 ? `Übung ${ei + 1} von ${a.entries.length} · ` : ''}Plan ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div>
+    ${en.ss ? `<div class="ss-hint">⛓ Supersatz mit ${ssMembers(a, en).filter((i) => i !== ei).map((i) => esc(a.entries[i].name)).join(', ')}</div>` : ''}
+    ${ex && ex.note ? `<div class="ex-note">📌 ${esc(ex.note)}</div>` : ''}</div>`;
 
   if (en.cardio) {
     const c = en.cardio;
@@ -521,7 +561,7 @@ function currentHtml(en, ei, a) {
     <div class="card set-card">
       <div class="set-grid set-head"><span>#</span><span>Wdh.</span><span>KG${kind === 'dumbbell' ? '<small>pro Seite</small>' : ''}</span><span>RIR</span><span></span></div>
       ${en.sets.map((x, si) => `<div class="set-grid ${x.done ? 'set-done' : ''}">
-        <span class="set-no">${si + 1}</span>
+        <button class="set-no ${x.drop ? 'drop' : ''}" data-act="drop" data-s="${si}" aria-label="Dropsatz umschalten">${x.drop ? 'D' : si + 1}</button>
         <input data-e="${ei}" data-s="${si}" data-f="reps" inputmode="numeric" value="${fmtNum(x.reps)}" placeholder="${sg ? sg.reps : ''}">
         <input data-e="${ei}" data-s="${si}" data-f="weight" inputmode="decimal" value="${fmtNum(x.weight)}" placeholder="${fmtNum(sg ? sg.weight : '')}">
         <button class="rir ${x.rir != null ? 'set' : ''}" data-act="rir" data-s="${si}" aria-label="RIR">${x.rir != null ? x.rir : '–'}</button>
@@ -531,6 +571,7 @@ function currentHtml(en, ei, a) {
         <button data-act="del-set" ${en.sets.length ? '' : 'disabled'}>−</button>
         <button data-act="add-set">+</button>
       </div>
+      <div class="muted small" style="margin-top:8px;text-align:center">Satznummer antippen = Dropsatz (D)</div>
     </div>`;
 }
 function beep() {
@@ -548,6 +589,29 @@ function beep() {
 }
 
 // ---------- Ansicht: Training ----------
+// Nächster Trainingstag: der Tag nach dem zuletzt trainierten im selben Plan
+function nextDay() {
+  const s = DB.get();
+  const last = [...s.workouts].reverse().find((w) => w.planId && DB.plan(w.planId));
+  const plan = last ? DB.plan(last.planId) : s.plans[0];
+  if (!plan || !plan.days.length) return null;
+  let i = last ? plan.days.findIndex((d) => d.id === last.dayId) + 1 : 0;
+  if (i < 0 || i >= plan.days.length) i = 0;
+  return { plan, day: plan.days[i], after: plan.days.length > 1 ? plan.days[(i + 1) % plan.days.length] : null };
+}
+
+// Körperdaten (Gewicht, WHOOP) je Tag
+function logBody(vals, date = new Date().toISOString().slice(0, 10)) {
+  const s = DB.get();
+  s.body = s.body || [];
+  let e = s.body.find((x) => x.date === date);
+  if (!e) { e = { date }; s.body.push(e); s.body.sort((a, b) => a.date.localeCompare(b.date)); }
+  for (const [k, v] of Object.entries(vals)) if (v != null) e[k] = v;
+  DB.save();
+}
+
+const ssMembers = (a, en) => (en.ss ? a.entries.map((x, i) => (x.ss === en.ss ? i : -1)).filter((i) => i >= 0) : []);
+
 function viewWorkout() {
   const s = DB.get();
   if (s.active) return viewActive();
@@ -559,7 +623,12 @@ function viewWorkout() {
   const lastByDay = {};
   for (const w of s.workouts) lastByDay[w.dayId] = w.startedAt;
   const fmtDate = (iso) => new Date(iso).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
-  view.innerHTML = s.plans.map((p) => `
+  const nd = nextDay();
+  view.innerHTML = (nd ? `<div class="section-title">Heute dran</div>
+    <button class="list-item start-day today" data-plan="${nd.plan.id}" data-day="${nd.day.id}" style="width:100%;text-align:left">
+      <div class="grow"><strong>${esc(nd.day.name)}</strong>
+      <div class="muted small">${esc(nd.plan.name)} · ${nd.day.items.length} Übungen${nd.after ? ' · danach ' + esc(nd.after.name) : ''}</div></div>
+      <span class="go">Start ▶</span></button>` : '') + s.plans.map((p) => `
     <div class="section-title">${esc(p.name)}</div>
     ${p.days.map((d) => `<button class="list-item start-day" data-plan="${p.id}" data-day="${d.id}" style="width:100%;text-align:left">
       <div class="grow"><strong>${esc(d.name)}</strong>
@@ -597,7 +666,7 @@ function lastText(exerciseId) {
   const l = lastEntry(exerciseId);
   if (!l) return '';
   const d = new Date(l.workout.startedAt).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-  const sets = l.entry.sets.filter((x) => x.done).map((x) => `${fmtNum(x.weight)}×${x.reps}${x.rir != null ? ' @' + x.rir : ''}`).join(', ');
+  const sets = l.entry.sets.filter((x) => x.done).map((x) => `${x.drop ? 'D ' : ''}${fmtNum(x.weight)}×${x.reps}${x.rir != null ? ' @' + x.rir : ''}`).join(', ');
   return `Letztes Mal (${d}): ${sets}`;
 }
 

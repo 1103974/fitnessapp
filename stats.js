@@ -98,7 +98,8 @@ function viewHistory(id) {
   const s = DB.get();
   setHeader('Verlauf', { action: s.workouts.length ? '<button class="btn-small btn-primary" id="export-claude">Für Claude</button>' : '' });
   if (!s.workouts.length) {
-    view.innerHTML = `<div class="empty"><p>Noch keine Trainings gespeichert.</p></div>`;
+    view.innerHTML = `<div class="empty"><p>Noch keine Trainings gespeichert.</p></div>${bodyCardHtml()}`;
+    bindBodyCard();
     return;
   }
   const tw = weekSummary(0), lw = weekSummary(1);
@@ -114,6 +115,8 @@ function viewHistory(id) {
     <div class="muted small" style="margin-top:8px">Trainingszeit ${tw.min} min${tw.cardioMin ? ` · davon Cardio ${fmtNum(tw.cardioMin)} min` : ''}</div>
     <div class="muted small">Vorwoche: ${lw.count} Trainings · ${lw.sets} Sätze · ${fmtKg(lw.volume)} kg ${deltaHtml(tw.volume, lw.count ? lw.volume : null, ' kg')}</div></div>
 
+    ${bodyCardHtml()}
+
     <div class="section-title">Trainings</div>
     ${[...s.workouts].reverse().map((w) => {
       const st = workoutStats(w), a = analyzeWorkout(w);
@@ -126,6 +129,7 @@ function viewHistory(id) {
     <div class="section-title">Fortschritt je Übung</div>
     ${exIds.map((eid) => { const ex = DB.exercise(eid); return `<a class="list-item" href="#/exercise/${eid}"><div class="grow">${esc(ex ? ex.name : 'Übung')}</div><span class="chev">›</span></a>`; }).join('')}`;
   $('#export-claude').onclick = exportForClaude;
+  bindBodyCard();
 }
 
 function viewWorkoutSummary(id) {
@@ -145,6 +149,10 @@ function viewWorkoutSummary(id) {
     <div class="muted small" style="margin-top:6px">${new Date(w.startedAt).toLocaleString('de-DE', { dateStyle: 'full', timeStyle: 'short' })}${w.recovery ? ' · WHOOP ' + RECOVERY[w.recovery].label + (w.recoveryPct != null ? ' ' + w.recoveryPct + ' %' : '') : ''}</div>
     ${w.notes ? `<p class="small">${esc(w.notes)}</p>` : ''}</div>
 
+    ${daysSinceBackup() >= 7 ? `<div class="card backup-card"><div>💾 <strong>Backup fällig</strong></div>
+      <div class="small">${daysSinceBackup() === Infinity ? 'Du hast noch nie ein Backup gespeichert.' : `Letztes Backup vor ${Math.floor(daysSinceBackup())} Tagen.`} Deine Daten liegen nur auf diesem iPhone.</div>
+      <button class="btn-block btn-primary" id="backup-now">Backup jetzt in Dateien sichern</button></div>` : ''}
+
     <div class="card highlight">
       ${a.prCount ? `<div>🏆 <strong>${a.prCount} Übung${a.prCount === 1 ? '' : 'en'} mit neuem Bestwert</strong></div>` : ''}
       <div>📈 ${a.improved} Übung${a.improved === 1 ? '' : 'en'} besser als beim letzten Mal</div>
@@ -155,11 +163,12 @@ function viewWorkoutSummary(id) {
       const r = a.rows.find((x) => x.en === en);
       return `<div class="card"><div class="row"><h3 style="flex:1">${esc(en.name)}</h3>
           ${r && r.prs.length ? `<span class="badge pr" style="flex:0;white-space:nowrap">🏆 ${r.prs.join(', ')}</span>` : ''}</div>
-        ${en.sets.map((x, i) => `<div class="small">Satz ${i + 1}: ${fmtNum(x.weight)} kg × ${x.reps ?? '–'}${x.rir != null ? ' · RIR ' + x.rir : ''}</div>`).join('')}
+        ${en.sets.map((x, i) => `<div class="small">${x.drop ? 'Dropsatz' : 'Satz ' + (i + 1)}: ${fmtNum(x.weight)} kg × ${x.reps ?? '–'}${x.rir != null ? ' · RIR ' + x.rir : ''}</div>`).join('')}
         ${r ? `<div class="muted small" style="margin-top:4px">e1RM ${fmtNum(Math.round(r.st.best * 10) / 10)} kg${r.prior && r.prior.last ? ' ' + deltaHtml(r.st.best, r.prior.last.st.best, ' kg') + ' zum letzten Mal' : ' · erstes Mal'}</div>` : ''}
         <a class="small" href="#/exercise/${en.exerciseId}">Verlauf ansehen ›</a>
       </div>`;
     }).join('')}
+    <button class="btn-block" id="edit-w">Training bearbeiten</button>
     <button class="btn-block" id="share-w">Als Text für Claude kopieren</button>
     <button class="btn-block btn-danger" id="del-w">Training löschen</button>`;
   $('#del-w').onclick = async () => {
@@ -167,6 +176,9 @@ function viewWorkoutSummary(id) {
     s.workouts.splice(s.workouts.indexOf(w), 1); DB.save(); location.hash = '#/history';
   };
   $('#share-w').onclick = () => copyText(workoutMarkdown(w), $('#share-w'));
+  $('#edit-w').onclick = () => viewEditWorkout(w.id);
+  const bn = $('#backup-now');
+  if (bn) bn.onclick = async () => { if (await doBackup()) viewWorkoutSummary(id); };
 }
 
 // ---------- Übungsverlauf mit kleinem Diagramm ----------
@@ -207,42 +219,70 @@ function chartSvg(points) {
 }
 
 // ---------- Export für Claude ----------
+const fmtSet = (x) => `${x.drop ? 'D ' : ''}${fmtNum(x.weight)} × ${x.reps ?? '–'}${x.rir != null ? ' @' + x.rir : ''}`;
+
+function isoWeek(d) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return Math.ceil(((t - y) / 86400000 + 1) / 7);
+}
+
+// Ein Training im Stil des Trainingslogs
 function workoutMarkdown(w) {
   const st = workoutStats(w), a = analyzeWorkout(w);
-  const lines = [];
-  lines.push(`## ${fmtDay(w.startedAt, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} – ${w.dayName}`);
-  const meta = [`Dauer ${st.min} min`, `${st.sets} Sätze`, `Volumen ${fmtKg(st.volume)} kg`];
-  if (w.recovery) meta.push(`WHOOP ${RECOVERY[w.recovery].label}${w.recoveryPct != null ? ' (' + w.recoveryPct + ' %)' : ''}`);
-  lines.push(meta.join(' · '));
-  if (w.notes) lines.push(`Notiz: ${w.notes}`);
-  lines.push('', '| Übung | Sätze (kg × Wdh @RIR) | Plan | Bestwert |', '|---|---|---|---|');
+  const meta = [`${st.min} min`];
+  if (w.recovery) meta.unshift(`WHOOP ${RECOVERY[w.recovery].label}${w.recoveryPct != null ? ' ' + w.recoveryPct + ' %' : ''}`);
+  const lines = [`### ${fmtDay(w.startedAt, { weekday: 'short', day: '2-digit', month: '2-digit' })} – ${w.dayName} (${meta.join(', ')})`];
+  let lastSs = null;
   for (const en of w.entries) {
-    const plan = en.target && en.target.sets ? `${en.target.sets} × ${en.target.reps}` : '';
     if (en.cardio) {
-      lines.push(`| ${en.name} | ${en.cardio.device || 'Cardio'}, ${fmtNum(en.cardio.minutes) || '–'} min, Ø Puls ${fmtNum(en.cardio.hr) || '–'} | ${plan} | |`);
+      lines.push(`- ${en.name}: ${en.cardio.device || 'Gerät –'}, ${fmtNum(en.cardio.minutes) || '–'} min, Ø Puls ${fmtNum(en.cardio.hr) || '–'}`);
       continue;
     }
     const r = a.rows.find((x) => x.en === en);
-    const sets = en.sets.map((x) => `${fmtNum(x.weight)} × ${x.reps ?? '–'}${x.rir != null ? ' @' + x.rir : ''}`).join(', ');
-    lines.push(`| ${en.name} | ${sets} | ${plan} | ${r && r.prs.length ? r.prs.join(', ') : ''} |`);
+    const plan = en.target && en.target.sets ? ` [Plan ${en.target.sets} × ${en.target.reps}]` : '';
+    const ss = en.ss ? (en.ss === lastSs ? ' (Supersatz ↑)' : ' (Supersatz ↓)') : '';
+    lastSs = en.ss || null;
+    lines.push(`- ${en.name}${ss}: ${en.sets.map(fmtSet).join(' | ')}${plan}${r && r.prs.length ? ' 🏆 ' + r.prs.join(', ') : ''}`);
   }
+  if (w.notes) lines.push(`- Notiz: ${w.notes}`);
   return lines.join('\n');
 }
 
 function exportMarkdown(workouts) {
   const s = DB.get();
-  const out = [`# Trainingslog`, `Exportiert am ${new Date().toLocaleString('de-DE')} aus der Trainings-App.`,
-    'Format: Gewicht in kg × Wiederholungen @RIR (Wiederholungen im Tank). e1RM nach Epley. Bestwert = neuer Höchstwert für Gewicht, e1RM oder Volumen dieser Übung.', ''];
+  const out = ['# Trainingslog', `Exportiert am ${new Date().toLocaleString('de-DE')} aus der Trainings-App.`,
+    'Format je Satz: kg × Wdh @RIR · D = Dropsatz · Volumen = kg × Wdh · Bestwert (🏆) = neuer Höchstwert für Gewicht, e1RM (Epley) oder Volumen der Übung.', ''];
   for (const p of s.plans) {
-    out.push(`# Plan: ${p.name}`);
+    out.push(`## Plan: ${p.name}`);
     if (p.notes) out.push(p.notes);
     for (const d of p.days) {
-      out.push(`- **${d.name}:** ` + d.items.map((i) => { const ex = DB.exercise(i.exerciseId); return `${ex ? ex.name : '?'} ${i.sets}×${i.reps}${i.weight !== '' ? ' @' + fmtNum(i.weight) + ' kg' : ''}`; }).join('; '));
+      out.push(`- **${d.name}:** ` + d.items.map((i) => { const ex = DB.exercise(i.exerciseId); return `${ex ? ex.name : '?'} ${i.sets}×${i.reps}${i.weight !== '' && i.weight != null ? ' @' + fmtNum(i.weight) + ' kg' : ''}${i.superset ? ' (SS mit nächster)' : ''}`; }).join('; '));
     }
     out.push('');
   }
-  out.push('# Trainings', '');
-  for (const w of workouts) out.push(workoutMarkdown(w), '');
+  // nach Kalenderwoche gruppieren
+  const weeks = new Map();
+  for (const w of workouts) {
+    const ws = weekStart(new Date(w.startedAt)).toISOString();
+    if (!weeks.has(ws)) weeks.set(ws, []);
+    weeks.get(ws).push(w);
+  }
+  for (const [ws, list] of [...weeks.entries()].sort()) {
+    const start = new Date(ws), end = new Date(start); end.setDate(end.getDate() + 6);
+    let vol = 0, sets = 0, cardio = 0;
+    for (const w of list) { const st = workoutStats(w); vol += st.volume; sets += st.sets; for (const en of w.entries) if (en.cardio) cardio += en.cardio.minutes || 0; }
+    out.push(`## KW ${isoWeek(start)} · ${fmtDay(start, { day: '2-digit', month: '2-digit' })}–${fmtDay(end, { day: '2-digit', month: '2-digit', year: 'numeric' })}`);
+    out.push(`${list.length} Trainings · ${sets} Sätze · Volumen ${fmtKg(vol)} kg${cardio ? ` · Cardio ${fmtNum(cardio)} min` : ''}`, '');
+    for (const w of list) out.push(workoutMarkdown(w), '');
+  }
+  const body = (s.body || []).filter((b) => !workouts.length || b.date >= workouts[0].startedAt.slice(0, 10));
+  if (body.length) {
+    out.push('## Körpergewicht & WHOOP');
+    for (const b of body) out.push(`- ${fmtDay(b.date, { weekday: 'short', day: '2-digit', month: '2-digit' })}: ${b.weight != null ? fmtNum(b.weight) + ' kg' : '–'}${b.whoop != null ? ' · WHOOP ' + b.whoop + ' %' : ''}`);
+  }
   return out.join('\n');
 }
 
@@ -284,4 +324,152 @@ async function exportForClaude() {
   const md = exportMarkdown(ws);
   if (r.action === 'copy') return copyText(md);
   await shareFile(md, `trainingslog-${new Date().toISOString().slice(0, 10)}.md`, 'text/markdown');
+}
+
+// ---------- Körpergewicht & WHOOP-Recovery ----------
+function bodyCardHtml() {
+  const b = DB.get().body || [];
+  const w = b.filter((x) => x.weight != null), r = b.filter((x) => x.whoop != null);
+  const lastW = w[w.length - 1], firstW = w.find((x) => x.date >= new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10));
+  return `<div class="section-title">Körpergewicht & WHOOP</div>
+    <div class="card">
+      <div class="stats">
+        <div><strong>${lastW ? fmtNum(lastW.weight) : '–'}</strong><span>kg aktuell</span></div>
+        <div><strong>${lastW && firstW && firstW !== lastW ? (lastW.weight - firstW.weight > 0 ? '+' : '') + fmtNum(Math.round((lastW.weight - firstW.weight) * 10) / 10) : '–'}</strong><span>kg / 30 Tage</span></div>
+        <div><strong>${r.length ? r[r.length - 1].whoop + ' %' : '–'}</strong><span>letzte Recovery</span></div>
+      </div>
+      ${w.length > 1 ? chartSvg(w.slice(-30).map((x) => ({ x: x.date, y: x.weight }))) + '<div class="muted small">Körpergewicht (letzte 30 Einträge)</div>' : ''}
+      ${r.length > 1 ? recoveryBars(r.slice(-21)) : ''}
+      <div class="row" style="margin-top:10px"><button id="body-add" class="btn-primary">+ Eintrag</button><button id="body-list">Alle Einträge</button></div>
+    </div>`;
+}
+
+function recoveryBars(list) {
+  const W = 320, H = 70, n = list.length, bw = W / n;
+  const col = (v) => (v >= 67 ? '#3ccf7a' : v >= 34 ? '#f2cf4a' : '#ff5c5c');
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="WHOOP-Recovery">
+    ${list.map((x, i) => `<rect x="${i * bw + 2}" y="${H - (x.whoop / 100) * (H - 4)}" width="${Math.max(2, bw - 4)}" height="${(x.whoop / 100) * (H - 4)}" rx="2" fill="${col(x.whoop)}"/>`).join('')}
+  </svg><div class="muted small">WHOOP-Recovery (letzte ${list.length} Tage mit Eintrag)</div>`;
+}
+
+function bindBodyCard() {
+  const add = $('#body-add'), list = $('#body-list');
+  if (add) add.onclick = async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const cur = (DB.get().body || []).find((x) => x.date === today) || {};
+    const r = await sheet(`<h2>Körperdaten</h2>
+      <label>Datum</label><input name="date" type="date" value="${today}">
+      <div class="row">
+        <div><label>Körpergewicht (kg)</label><input name="weight" inputmode="decimal" value="${fmtNum(cur.weight)}" placeholder="z. B. 84,5"></div>
+        <div><label>WHOOP-Recovery (%)</label><input name="whoop" inputmode="numeric" value="${cur.whoop ?? ''}" placeholder="z. B. 72"></div>
+      </div>
+      <button class="btn-block btn-primary" value="ok">Speichern</button><button class="btn-block" value="cancel">Abbrechen</button>`);
+    if (!r) return;
+    const wv = parseNum(r.weight), rv = parseNum(r.whoop);
+    if (wv == null && rv == null) return;
+    logBody({ weight: wv, whoop: rv == null ? null : Math.max(0, Math.min(100, Math.round(rv))) }, r.date || today);
+    route();
+  };
+  if (list) list.onclick = async () => {
+    const b = [...(DB.get().body || [])].reverse();
+    const r = await sheet(`<h2>Alle Einträge</h2>
+      ${b.length ? b.map((x) => `<div class="ex-row"><div class="grow">${fmtDay(x.date, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}
+        <div class="muted small">${x.weight != null ? fmtNum(x.weight) + ' kg' : '–'}${x.whoop != null ? ' · WHOOP ' + x.whoop + ' %' : ''}</div></div>
+        <div class="tools"><button name="del" value="${x.date}">Löschen</button></div></div>`).join('') : '<p class="muted">Noch keine Einträge.</p>'}
+      <button class="btn-block" value="cancel">Schließen</button>`);
+    if (r && r.del) {
+      const s = DB.get();
+      s.body = s.body.filter((x) => x.date !== r.del);
+      DB.save(); route();
+    }
+  };
+}
+
+// ---------- Training nachträglich bearbeiten ----------
+function viewEditWorkout(id) {
+  const s = DB.get();
+  const orig = s.workouts.find((x) => x.id === id);
+  if (!orig) return (location.hash = '#/history');
+  const w = structuredClone(orig);
+  const toLocal = (iso) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const render = () => {
+    setHeader('Bearbeiten', { action: '<button class="btn-small btn-primary" id="edit-save">Sichern</button>' });
+    const min = Math.round((new Date(w.finishedAt) - new Date(w.startedAt)) / 60000);
+    view.innerHTML = `
+      <div class="card">
+        <label>Beginn</label><input type="datetime-local" data-w="start" value="${toLocal(w.startedAt)}">
+        <div class="row">
+          <div><label>Dauer (min)</label><input data-w="min" inputmode="numeric" value="${min}"></div>
+          <div><label>WHOOP (%)</label><input data-w="pct" inputmode="numeric" value="${w.recoveryPct ?? ''}"></div>
+        </div>
+        <label>Notiz</label><textarea data-w="notes" rows="2">${esc(w.notes || '')}</textarea>
+      </div>
+      ${w.entries.map((en, ei) => `<div class="card"><div class="row"><h3 style="flex:1">${esc(en.name)}</h3>
+        <button class="btn-small btn-danger" style="flex:0" data-act="del-ex" data-e="${ei}">Entfernen</button></div>
+        ${en.cardio ? `<div class="row">
+            <div><label>Gerät</label><input data-e="${ei}" data-c="device" value="${esc(en.cardio.device || '')}"></div>
+            <div><label>Dauer</label><input data-e="${ei}" data-c="minutes" inputmode="decimal" value="${fmtNum(en.cardio.minutes)}"></div>
+            <div><label>Ø Puls</label><input data-e="${ei}" data-c="hr" inputmode="numeric" value="${fmtNum(en.cardio.hr)}"></div></div>`
+          : `<div class="set-grid set-head edit-grid"><span>#</span><span>kg</span><span>Wdh</span><span>RIR</span><span></span></div>
+          ${en.sets.map((x, si) => `<div class="set-grid edit-grid">
+            <button class="set-no ${x.drop ? 'drop' : ''}" data-act="drop" data-e="${ei}" data-s="${si}">${x.drop ? 'D' : si + 1}</button>
+            <input data-e="${ei}" data-s="${si}" data-f="weight" inputmode="decimal" value="${fmtNum(x.weight)}">
+            <input data-e="${ei}" data-s="${si}" data-f="reps" inputmode="numeric" value="${fmtNum(x.reps)}">
+            <input data-e="${ei}" data-s="${si}" data-f="rir" inputmode="numeric" value="${fmtNum(x.rir)}">
+            <button class="check" data-act="del-set" data-e="${ei}" data-s="${si}" aria-label="Satz löschen">×</button></div>`).join('')}
+          <button class="btn-block btn-small" data-act="add-set" data-e="${ei}">+ Satz</button>`}
+      </div>`).join('')}
+      <button class="btn-block" data-act="add-ex">+ Übung hinzufügen</button>
+      <button class="btn-block btn-primary" id="edit-save2">Änderungen sichern</button>
+      <button class="btn-block" data-act="cancel">Verwerfen</button>`;
+    $('#edit-save').onclick = $('#edit-save2').onclick = save;
+  };
+  const save = () => {
+    w.entries = w.entries.filter((en) => en.cardio || en.sets.length);
+    for (const en of w.entries) en.sets = en.sets.filter((x) => x.weight != null || x.reps != null).map((x) => ({ ...x, done: true }));
+    w.entries = w.entries.filter((en) => en.cardio || en.sets.length);
+    if (w.recoveryPct != null) w.recovery = w.recoveryPct >= 67 ? 'green' : w.recoveryPct >= 34 ? 'yellow' : 'red';
+    s.workouts[s.workouts.indexOf(orig)] = w;
+    s.workouts.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    DB.save();
+    location.hash = `#/history/${w.id}`;
+    route();
+  };
+  view.oninput = (e) => {
+    const t = e.target;
+    if (t.dataset.w === 'start' && t.value) {
+      const dur = new Date(w.finishedAt) - new Date(w.startedAt);
+      w.startedAt = new Date(t.value).toISOString();
+      w.finishedAt = new Date(new Date(w.startedAt).getTime() + dur).toISOString();
+    } else if (t.dataset.w === 'min') {
+      const m = parseNum(t.value);
+      if (m != null) w.finishedAt = new Date(new Date(w.startedAt).getTime() + m * 60000).toISOString();
+    } else if (t.dataset.w === 'pct') {
+      const v = parseNum(t.value); w.recoveryPct = v; if (v == null) w.recovery = null;
+    } else if (t.dataset.w === 'notes') w.notes = t.value;
+    else if (t.dataset.c) w.entries[t.dataset.e].cardio[t.dataset.c] = t.dataset.c === 'device' ? t.value : parseNum(t.value);
+    else if (t.dataset.f) w.entries[t.dataset.e].sets[t.dataset.s][t.dataset.f] = parseNum(t.value);
+  };
+  view.onclick = async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const en = w.entries[b.dataset.e];
+    const act = b.dataset.act;
+    if (act === 'cancel') { location.hash = `#/history/${id}`; return route(); }
+    if (act === 'del-ex') w.entries.splice(Number(b.dataset.e), 1);
+    if (act === 'del-set') en.sets.splice(Number(b.dataset.s), 1);
+    if (act === 'drop') en.sets[b.dataset.s].drop = !en.sets[b.dataset.s].drop;
+    if (act === 'add-set') { const l = en.sets[en.sets.length - 1]; en.sets.push({ weight: l ? l.weight : null, reps: null, rir: null, done: true }); }
+    if (act === 'add-ex') {
+      const xid = await pickExercise();
+      if (!xid) return;
+      const ex = DB.exercise(xid);
+      const cardio = isCardio(ex, {});
+      w.entries.push({ id: DB.uid(), exerciseId: xid, name: ex.name, target: {}, suggestion: null,
+        cardio: cardio ? { device: '', minutes: null, hr: null, done: true } : null,
+        sets: cardio ? [] : [{ weight: null, reps: null, rir: null, done: true }] });
+    }
+    render();
+  };
+  render();
 }

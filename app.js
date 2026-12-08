@@ -121,7 +121,9 @@ function editItemSheet(it, isNew = false) {
       <div><label>Startgewicht (kg)</label><input name="weight" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(it.weight)}"></div>
       <div><label>Pause (Sek.)</label><input name="rest" type="number" inputmode="numeric" step="15" min="0" value="${esc(it.rest)}"></div>
     </div>
-    <label>Notiz</label><input name="note" value="${esc(it.note)}" placeholder="z. B. Sitzhöhe 4">
+    <label>Notiz im Plan</label><input name="note" value="${esc(it.note)}" placeholder="z. B. Ziel 9 Wdh">
+    <label>Feste Notiz zur Übung (gilt in allen Plänen)</label><input name="exNote" value="${esc(ex && ex.note)}" placeholder="z. B. Sitzhöhe 4">
+    <label class="check-row"><input type="checkbox" name="superset" value="1" ${it.superset ? 'checked' : ''}> Supersatz mit der nächsten Übung</label>
     ${equipFieldsHtml(ex)}
     <button class="btn-block btn-primary" value="save" name="action">Speichern</button>
     ${isNew ? '' : '<button class="btn-block btn-danger" value="delete" name="action" formnovalidate>Aus dem Tag entfernen</button>'}
@@ -177,7 +179,9 @@ function viewPlan(id) {
         return `<div class="ex-row" data-item="${it.id}">
           <div class="grow" data-act="edit"><strong>${esc(ex ? ex.name : '(gelöschte Übung)')}</strong>
             <div class="muted small">${esc(itemSummary(it))}${it.note ? ' · ' + esc(it.note) : ''}</div>
-            ${equipText(ex) ? `<div class="muted small">${esc(equipText(ex))}</div>` : ''}</div>
+            ${equipText(ex) ? `<div class="muted small">${esc(equipText(ex))}</div>` : ''}
+            ${ex && ex.note ? `<div class="muted small">📌 ${esc(ex.note)}</div>` : ''}
+            ${it.superset && ii < d.items.length - 1 ? '<div class="ss-hint">⛓ Supersatz mit der nächsten Übung</div>' : ''}</div>
           <div class="tools">
             <button data-act="up" ${ii === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
             <button data-act="down" ${ii === d.items.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
@@ -283,6 +287,8 @@ function viewPlan(id) {
 }
 
 async function applyEquip(it, r) {
+  const ex = DB.exercise(it.exerciseId);
+  if (ex && 'exNote' in r) ex.note = String(r.exNote || '').trim();
   const err = saveEquip(DB.exercise(it.exerciseId), r);
   if (err) await sheet(`<h2>Gewichte nicht gespeichert</h2><p>${esc(err)}</p><button class="btn-block" value="cancel">OK</button>`);
 }
@@ -294,7 +300,32 @@ function normalizeItem(r) {
     weight: r.weight === '' ? '' : Number(String(r.weight).replace(',', '.')),
     rest: parseInt(r.rest, 10) || 0,
     note: String(r.note || '').trim(),
+    superset: r.superset === '1',
   };
+}
+
+// Backup als JSON-Datei über das Teilen-Menü (iOS: „In Dateien sichern“)
+async function doBackup() {
+  const s = DB.get();
+  const name = `training-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([DB.exportJSON()], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); }
+    catch (e) { return false; }
+  } else {
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  s.settings.lastBackup = new Date().toISOString();
+  DB.save();
+  return true;
+}
+
+// Tage seit dem letzten Backup (Infinity = noch nie)
+function daysSinceBackup() {
+  const lb = DB.get().settings.lastBackup;
+  return lb ? (Date.now() - new Date(lb)) / 86400000 : Infinity;
 }
 
 function viewSettings() {
@@ -304,7 +335,8 @@ function viewSettings() {
   view.innerHTML = `
     <div class="section-title">Datensicherung</div>
     <div class="card">
-      <p class="muted small">Alle Daten liegen nur auf diesem iPhone. Sichere sie ab und zu als Datei (z. B. in iCloud Drive).</p>
+      <p class="muted small">Alle Daten liegen nur auf diesem iPhone. Sichere sie regelmäßig als Datei, am besten in iCloud Drive.</p>
+      <p class="small">Letztes Backup: <strong>${s.settings.lastBackup ? new Date(s.settings.lastBackup).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : 'noch nie'}</strong></p>
       <button class="btn-block" id="export">Backup exportieren</button>
       <button class="btn-block" id="import">Backup importieren</button>
       <input type="file" id="import-file" accept="application/json,.json" hidden>
@@ -316,17 +348,7 @@ function viewSettings() {
     </div>
     <p class="muted small" style="text-align:center">${s.exercises.length} Übungen · ${s.plans.length} Pläne · ${s.workouts.length} Trainings</p>`;
 
-  $('#export').onclick = async () => {
-    const name = `training-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    const file = new File([DB.exportJSON()], name, { type: 'application/json' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: name }); } catch {}
-    } else {
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }
-  };
+  $('#export').onclick = async () => { if (await doBackup()) viewSettings(); };
   $('#import').onclick = () => $('#import-file').click();
   $('#import-file').onchange = async (e) => {
     const f = e.target.files[0];

@@ -178,3 +178,18 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 .w-progress div { height: 100%; background: #7fd6e0; border-radius: 4px; transition: width .3s; }
 .rir-pick { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 10px 0; }
 .rir-pick button { padding: 14px 0; font-size: 18px; font-weight: 700; }
+
+/* ---------- Heute dran, Supersätze, Dropsätze, Notizen ---------- */
+.list-item.today { background: linear-gradient(135deg, #1f2d4d, #1a1d24); border: 1px solid #2f4a80; }
+.list-item.today .go { color: var(--accent); font-weight: 700; white-space: nowrap; }
+button.set-no { background: transparent; padding: 6px 0; font-size: 16px; font-weight: 700; color: var(--muted); }
+.set-card button.set-no { font-size: 18px; }
+button.set-no.drop { color: #ff9f43; }
+.ss-hint { color: #b48cff; font-size: 13px; font-weight: 600; margin-top: 4px; }
+.ex-note { background: rgba(242,207,74,.12); color: #f2cf4a; border-radius: 10px; padding: 8px 10px; font-size: 14px; margin-top: 8px; }
+.ex-tile.ss { box-shadow: inset 0 -3px 0 #b48cff; }
+.ex-tile.ss-link::after { content: '⛓'; position: absolute; right: -11px; top: 50%; transform: translateY(-50%); font-size: 12px; color: #b48cff; z-index: 1; }
+.check-row { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 15px; margin: 14px 0 4px; }
+.check-row input { width: 22px; height: 22px; }
+.backup-card { border: 1px solid rgba(242,207,74,.4); }
+.edit-grid { grid-template-columns: 34px 1fr 1fr 1fr 40px !important; }
