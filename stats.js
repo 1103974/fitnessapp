@@ -503,9 +503,15 @@ function stagnationHtml(st, withButton) {
 // ---------- Sätze pro Muskelgruppe ----------
 const MUSCLE_TARGETS = { Brust: [10, 20], Rücken: [10, 20], Beine: [10, 20], Schultern: [8, 16], Arme: [6, 14], Rumpf: [4, 10] };
 
+// Zielbereiche: standardmäßig aus dem Plan abgeleitet (Plan-Sätze = Ziel, −15 % / +10 % Toleranz).
+// Eigene Anpassungen unter "Zielbereiche anpassen" haben Vorrang.
 function muscleTargets() {
-  const t = DB.get().settings.muscleTargets || {};
-  return { ...MUSCLE_TARGETS, ...t };
+  const plan = plannedMuscleSets();
+  const base = {};
+  if (Object.keys(plan).length) {
+    for (const [g, n] of Object.entries(plan)) if (n > 0) base[g] = [Math.round(n * 0.85), Math.ceil(n * 1.1)];
+  } else Object.assign(base, MUSCLE_TARGETS);
+  return { ...base, ...(DB.get().settings.muscleTargets || {}) };
 }
 
 function muscleSets(offset = 0) {
@@ -555,7 +561,7 @@ function muscleCardHtml() {
             <div class="mg-fill ${cls}" style="width:${(100 * n) / max}%"></div></div>
           <div class="mg-num">${n}<span class="muted">/${lo}–${hi}</span></div></div>`;
       }).join('')}
-      <div class="muted small" style="margin-top:8px">Grün = im Zielbereich · Balken hinten = Zielbereich · Strich = Sätze laut Plan pro Woche · Vorwoche: ${groups.map((g) => `${g} ${prev[g] || 0}`).join(', ')}. Dropsätze zählen nicht.</div>
+      <div class="muted small" style="margin-top:8px">Zielbereich aus deinem Plan (−15 % bis +10 %) · Grün = im Bereich · Strich = Sätze laut Plan · Vorwoche: ${groups.map((g) => `${g} ${prev[g] || 0}`).join(', ')}. Dropsätze zählen nicht.</div>
       <button class="btn-block btn-small" id="mg-edit">Zielbereiche anpassen</button>
     </div>`;
 }
@@ -570,7 +576,7 @@ function bindMuscleCard() {
         <div><label>von</label><input name="lo_${esc(g)}" inputmode="numeric" value="${lo}"></div>
         <div><label>bis</label><input name="hi_${esc(g)}" inputmode="numeric" value="${hi}"></div></div>`).join('')}
       <button class="btn-block btn-primary" value="ok">Speichern</button>
-      <button class="btn-block" name="reset" value="1">Standardwerte</button>
+      <button class="btn-block" name="reset" value="1">Zurück auf Werte aus dem Plan</button>
       <button class="btn-block" value="cancel">Abbrechen</button>`);
     if (!r) return;
     const s = DB.get();
@@ -579,7 +585,7 @@ function bindMuscleCard() {
       const out = {};
       for (const g of Object.keys(tg)) {
         const lo = parseNum(r['lo_' + g]), hi = parseNum(r['hi_' + g]);
-        if (lo != null && hi != null && hi >= lo) out[g] = [lo, hi];
+        if (lo != null && hi != null && hi >= lo && (lo !== tg[g][0] || hi !== tg[g][1] || (DB.get().settings.muscleTargets || {})[g])) out[g] = [lo, hi];
       }
       s.settings.muscleTargets = out;
     }
