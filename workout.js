@@ -49,6 +49,8 @@ function suggest(item, ex, recovery) {
   let weight = parseNum(item.weight);
   let reps = lo;
   let reason = last ? '' : 'Startwert aus dem Plan';
+  const goal = String(item.note || '').match(/Ziel\s+(\d+)\s*Wdh/);
+  if (goal) reps = Math.min(hi, Math.max(lo, Number(goal[1])));
   const done = last ? last.entry.sets.filter((s) => s.done && s.reps != null) : [];
   if (last && done.length) {
     const lastW = Math.max(...done.map((s) => s.weight ?? 0));
