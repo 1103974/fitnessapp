@@ -37,7 +37,8 @@ function sheet(html, { onOpen } = {}) {
       finish(result);
     };
     dlg.oncancel = () => finish(null);
-    dlg.onclose = () => finish(null);
+    // Ein verspätetes close-Event des vorherigen Sheets darf das neue nicht schließen.
+    dlg.onclose = () => { if (!dlg.open) finish(null); };
     dlg.onclick = (e) => { if (e.target === dlg) finish(null); };
     dlg.showModal();
     if (onOpen) onOpen(form, finish);
