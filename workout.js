@@ -168,39 +168,354 @@ function startWorkout(planId, dayId, recovery, recoveryPct) {
   route();
 }
 
-// ---------- Pausentimer ----------
+// ---------- Pausentimer (Anzeige in der Kopfzeile) ----------
 const Rest = {
   end: 0, total: 0, tick: null,
   start(sec) {
     if (!sec) return;
     this.total = sec;
     this.end = Date.now() + sec * 1000;
-    this.render();
     clearInterval(this.tick);
     this.tick = setInterval(() => this.render(), 250);
+    this.render();
   },
-  add(sec) { if (this.end) { this.end += sec * 1000; this.total += sec; this.render(); } },
-  stop() { clearInterval(this.tick); this.end = 0; const el = $('#rest-bar'); if (el) el.remove(); },
+  add(sec) { if (this.end) { this.end = Math.max(Date.now(), this.end + sec * 1000); this.total = Math.max(1, this.total + sec); this.render(); } },
+  stop() { clearInterval(this.tick); this.end = 0; this.render(); },
+  running() { return this.end > Date.now(); },
+  left() { return Math.max(0, Math.ceil((this.end - Date.now()) / 1000)); },
   render() {
-    let el = $('#rest-bar');
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'rest-bar';
-      el.innerHTML = `<div class="rest-fill"></div><span class="rest-time"></span>
-        <button type="button" data-r="-15">−15</button><button type="button" data-r="15">+15</button><button type="button" data-r="skip">Fertig</button>`;
-      el.onclick = (e) => {
-        const r = e.target.dataset.r;
-        if (r === 'skip') this.stop(); else if (r) this.add(Number(r));
-      };
-      document.body.appendChild(el);
-    }
-    const left = Math.max(0, Math.ceil((this.end - Date.now()) / 1000));
-    $('.rest-time', el).textContent = `Pause ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-    $('.rest-fill', el).style.width = `${this.total ? (100 * left) / this.total : 0}%`;
-    if (left <= 0) { beep(); this.stop(); }
+    const pill = $('#rest-pill');
+    if (this.end && this.left() <= 0) { clearInterval(this.tick); this.end = 0; beep(); }
+    if (!pill) return;
+    const run = this.end > 0;
+    const sec = run ? this.left() : Number(pill.dataset.rest || 0);
+    pill.classList.toggle('running', run);
+    $('.rest-txt', pill).textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    const ring = $('.rest-ring', pill);
+    if (ring) ring.style.setProperty('--p', run && this.total ? (this.left() / this.total) : 0);
   },
 };
 
+// ---------- Icons je Gerät (eigene, schlichte Symbole) ----------
+const EQUIP_ICONS = {
+  dumbbell: '<rect x="6" y="20" width="6" height="24" rx="2"/><rect x="12" y="25" width="5" height="14" rx="1.5"/><rect x="17" y="30" width="30" height="4" rx="2"/><rect x="47" y="25" width="5" height="14" rx="1.5"/><rect x="52" y="20" width="6" height="24" rx="2"/>',
+  barbell: '<rect x="3" y="30" width="58" height="4" rx="2"/><rect x="9" y="16" width="5" height="32" rx="2"/><rect x="15" y="21" width="4" height="22" rx="1.5"/><rect x="45" y="21" width="4" height="22" rx="1.5"/><rect x="50" y="16" width="5" height="32" rx="2"/>',
+  cable: '<rect x="10" y="6" width="5" height="52" rx="2"/><rect x="10" y="6" width="40" height="5" rx="2"/><circle cx="46" cy="16" r="4"/><rect x="45" y="20" width="2" height="22"/><rect x="38" y="42" width="16" height="4" rx="2"/><rect x="17" y="36" width="9" height="20" rx="2" opacity=".6"/>',
+  machine: '<rect x="8" y="6" width="5" height="52" rx="2"/><rect x="8" y="52" width="48" height="5" rx="2"/><rect x="22" y="30" width="22" height="5" rx="2"/><rect x="38" y="16" width="5" height="19" rx="2"/><rect x="18" y="36" width="5" height="16" rx="2"/><rect x="46" y="10" width="10" height="20" rx="2" opacity=".6"/>',
+  body: '<circle cx="32" cy="11" r="6"/><rect x="28" y="19" width="8" height="20" rx="3"/><rect x="14" y="21" width="36" height="5" rx="2.5"/><rect x="26" y="38" width="5" height="20" rx="2.5"/><rect x="33" y="38" width="5" height="20" rx="2.5"/>',
+  cardio: '<path d="M32 54 C10 40 6 28 10 20 C14 11 26 10 32 20 C38 10 50 11 54 20 C58 28 54 40 32 54Z"/><path d="M14 32 h10 l4 -8 l6 16 l4 -8 h12" fill="none" stroke="#0f1115" stroke-width="3"/>',
+};
+const EQUIP_LABEL = { dumbbell: 'Kurzhanteln', barbell: 'Langhantel', cable: 'Kabelzug', machine: 'Maschine', body: 'Körpergewicht', cardio: 'Cardio' };
+
+function equipKind(ex, en) {
+  const n = (ex ? ex.name : en.name) || '';
+  if ((ex && ex.group === 'Cardio') || en.cardio) return 'cardio';
+  if (/\bKH\b|Kurzhantel|Hammer Curls|Bulgarian/i.test(n)) return 'dumbbell';
+  if (/Kabel|Seil|Latzug|Latziehen|Face Pull|Pullover/i.test(n)) return 'cable';
+  if (/Maschine|presse|Beinbeuger|Beinstrecker|Butterfly|Multipresse|Adduktor|Wadendr/i.test(n)) return 'machine';
+  if (/Langhantel|\bLH\b|Kreuzheben|Kniebeuge|SZ|Stange/i.test(n)) return 'barbell';
+  return 'body';
+}
+const iconSvg = (kind) => `<svg viewBox="0 0 64 64" class="eq-icon" aria-hidden="true">${EQUIP_ICONS[kind]}</svg>`;
+
+// Name aufteilen: "Schrägbankdrücken KH" → Titel + Untertitel
+function splitName(name, kind) {
+  let title = name.replace(/\s*\b(KH|LH)\b\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  let sub = EQUIP_LABEL[kind];
+  const m = title.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  if (m) { title = m[1]; sub = m[2]; }
+  return { title, sub };
+}
+
+const entryDone = (en) => (en.cardio ? en.cardio.done : en.sets.length > 0 && en.sets.every((x) => x.done));
+
+function viewActive() {
+  const s = DB.get();
+  const a = s.active;
+  if (a.current == null || a.current >= a.entries.length) a.current = Math.max(0, a.entries.findIndex((en) => !entryDone(en)));
+  const ci = a.current;
+  const en = a.entries[ci];
+
+  // eigene Kopfzeile statt der normalen
+  resetTop();
+  setHeader('', {});
+  const top = $('.topbar');
+  top.classList.add('workout-top');
+  $('#title').innerHTML = `<span id="clock">${elapsed(a.startedAt)}</span>`;
+  $('#back').hidden = true;
+  $('#top-action').innerHTML = `<button class="rest-pill" id="rest-pill" data-rest="${en && en.target ? en.target.rest || 0 : 0}">
+      <span class="rest-ring"></span><span class="rest-txt"></span></button>`;
+  top.insertAdjacentHTML('afterbegin', '<button class="round-btn" id="w-menu" aria-label="Menü">☰</button>');
+  clearInterval(window._clock);
+  window._clock = setInterval(() => {
+    const c = $('#clock');
+    if (c && DB.get().active) c.textContent = elapsed(a.startedAt); else clearInterval(window._clock);
+  }, 1000);
+
+  const total = a.entries.reduce((n, x) => n + (x.cardio ? 1 : x.sets.length), 0);
+  const doneCount = a.entries.reduce((n, x) => n + (x.cardio ? (x.cardio.done ? 1 : 0) : x.sets.filter((y) => y.done).length), 0);
+  const allDone = a.entries.length > 0 && a.entries.every(entryDone);
+  const rec = a.recovery ? RECOVERY[a.recovery] : null;
+
+  view.innerHTML = `
+    <div class="ex-strip" id="ex-strip">
+      ${a.entries.map((x, i) => `<button class="ex-tile ${i === ci ? 'active' : ''} ${entryDone(x) ? 'done' : ''}" data-act="goto" data-i="${i}" aria-label="${esc(x.name)}">
+        ${iconSvg(equipKind(DB.exercise(x.exerciseId), x))}${entryDone(x) ? '<span class="tick">✓</span>' : ''}</button>`).join('')}
+      <button class="ex-tile add" data-act="add-ex" aria-label="Übung hinzufügen">＋</button>
+    </div>
+    ${en ? currentHtml(en, ci, a) : '<div class="empty">Keine Übungen. Füge eine über ＋ hinzu.</div>'}
+    ${rec && ci === 0 && !doneCount ? `<div class="card rec-card rec-${a.recovery}"><strong>WHOOP ${rec.label}${a.recoveryPct != null ? ' · ' + a.recoveryPct + ' %' : ''}</strong><div class="small">${rec.hint}</div></div>` : ''}
+    <div class="ex-nav">
+      <button class="btn" data-act="prev" ${ci === 0 ? 'disabled' : ''}>‹ Zurück</button>
+      ${allDone ? '<button class="btn btn-primary" data-act="finish">Training beenden</button>'
+        : `<button class="btn" data-act="next" ${ci >= a.entries.length - 1 ? 'disabled' : ''}>Weiter ›</button>`}
+    </div>
+    <div class="w-progress"><div style="width:${total ? (100 * doneCount) / total : 0}%"></div></div>`;
+  Rest.render();
+  const act = $('.ex-tile.active');
+  if (act) act.scrollIntoView({ inline: 'center', block: 'nearest' });
+
+  const go = (i) => { a.current = Math.max(0, Math.min(a.entries.length - 1, i)); DB.save(); viewActive(); };
+
+  // Eingaben direkt speichern
+  view.oninput = (e) => {
+    const t = e.target;
+    const x = a.entries[t.dataset.e];
+    if (!x) return;
+    if (t.dataset.c) x.cardio[t.dataset.c] = t.dataset.c === 'device' ? t.value : parseNum(t.value);
+    else x.sets[t.dataset.s][t.dataset.f] = parseNum(t.value);
+    DB.save();
+  };
+
+  // Wischen zum Blättern
+  let sx = null, sy = null;
+  view.ontouchstart = (e) => { if (e.target.closest('.ex-strip')) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; };
+  view.ontouchend = (e) => {
+    if (sx == null) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(ci + (dx < 0 ? 1 : -1));
+  };
+
+  $('#rest-pill').onclick = async () => {
+    const r = await sheet(`<h2>Pause</h2>
+      <div class="row"><button name="a" value="-15">−15 s</button><button name="a" value="15">+15 s</button></div>
+      ${Rest.running() ? '<button class="btn-block btn-primary" name="a" value="stop">Pause beenden</button>' : `<button class="btn-block btn-primary" name="a" value="start">Pause starten (${fmtRest(en && en.target ? en.target.rest : 90) || '1:30 min'})</button>`}
+      <button class="btn-block" value="cancel">Schließen</button>`);
+    if (!r) return;
+    if (r.a === 'stop') Rest.stop();
+    else if (r.a === 'start') Rest.start((en && en.target && en.target.rest) || 90);
+    else Rest.add(Number(r.a));
+  };
+
+  $('#w-menu').onclick = async () => {
+    const r = await sheet(`<h2>${esc(a.dayName)}</h2>
+      <button class="btn-block btn-primary" name="a" value="finish">Training beenden</button>
+      <button class="btn-block" name="a" value="notes">Notiz zum Training</button>
+      <button class="btn-block" name="a" value="add">Übung hinzufügen</button>
+      <button class="btn-block btn-danger" name="a" value="discard">Training verwerfen</button>
+      <button class="btn-block" value="cancel">Schließen</button>`);
+    if (!r) return;
+    if (r.a === 'finish') finishWorkout();
+    if (r.a === 'notes') notesSheet();
+    if (r.a === 'add') addExercise();
+    if (r.a === 'discard') {
+      if (!(await confirmSheet('Training verwerfen? Alle Eingaben gehen verloren.', 'Verwerfen'))) return;
+      Rest.stop(); delete s.active; DB.save(); resetTop(); route();
+    }
+  };
+
+  async function notesSheet() {
+    const r = await sheet(`<h2>Notiz zum Training</h2><textarea name="notes" rows="4" placeholder="z. B. Schulter etwas gezwickt">${esc(a.notes)}</textarea>
+      <button class="btn-block btn-primary" value="ok">Speichern</button><button class="btn-block" value="cancel">Abbrechen</button>`);
+    if (r) { a.notes = r.notes; DB.save(); }
+  }
+
+  async function addExercise() {
+    const id = await pickExercise();
+    if (!id) return;
+    const ex = DB.exercise(id);
+    const item = { exerciseId: id, sets: 3, reps: '8-12', weight: '', rest: 90 };
+    const cardio = isCardio(ex, item);
+    const sg = suggest(item, ex, a.recovery);
+    a.entries.push({
+      id: DB.uid(), exerciseId: id, name: ex.name, target: { ...item, note: '' },
+      suggestion: cardio ? null : sg,
+      cardio: cardio ? { device: '', minutes: null, hr: null, done: false } : null,
+      sets: cardio ? [] : Array.from({ length: 3 }, () => ({ weight: null, reps: null, rir: null, done: false })),
+    });
+    go(a.entries.length - 1);
+  }
+
+  async function finishWorkout() {
+    const open = a.entries.reduce((n, x) => n + x.sets.filter((y) => !y.done).length, 0);
+    if (open && !(await confirmSheet(`${open} Satz/Sätze nicht abgehakt. Trotzdem beenden? Nicht abgehakte Sätze werden nicht gespeichert.`, 'Beenden'))) return;
+    Rest.stop();
+    const w = structuredClone(a);
+    delete w.current;
+    w.finishedAt = new Date().toISOString();
+    w.entries = w.entries
+      .map((x) => ({ ...x, sets: x.sets.filter((y) => y.done) }))
+      .filter((x) => x.sets.length || (x.cardio && (x.cardio.done || x.cardio.minutes)));
+    s.workouts.push(w);
+    delete s.active;
+    DB.save();
+    resetTop();
+    location.hash = `#/history/${w.id}`;
+  }
+
+  view.onclick = async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'goto') return go(Number(b.dataset.i));
+    if (act === 'prev') return go(ci - 1);
+    if (act === 'next') return go(ci + 1);
+    if (act === 'finish') return finishWorkout();
+    if (act === 'add-ex') return addExercise();
+    if (!en) return;
+    if (act === 'done') {
+      const si = Number(b.dataset.s);
+      const set = en.sets[si];
+      if (!set.done) {
+        const prev = en.sets[si - 1];
+        if (set.weight == null) set.weight = prev && prev.weight != null ? prev.weight : en.suggestion?.weight ?? null;
+        if (set.reps == null) set.reps = en.suggestion?.reps ?? null;
+        set.done = true;
+        DB.save();
+        if (entryDone(en)) {
+          // Übung fertig → zur nächsten offenen Übung blättern
+          const next = a.entries.findIndex((x, i) => i > ci && !entryDone(x));
+          const any = next >= 0 ? next : a.entries.findIndex((x) => !entryDone(x));
+          if (any >= 0) Rest.start(en.target.rest || 90);
+          viewActive();
+          if (any >= 0) setTimeout(() => { if (DB.get().active && a.current === ci) go(any); }, 700);
+          return;
+        }
+        Rest.start(en.target.rest || 90);
+      } else set.done = false;
+    } else if (act === 'rir') {
+      const si = Number(b.dataset.s);
+      const cur = en.sets[si].rir;
+      en.sets[si].rir = cur == null ? 0 : cur >= 4 ? null : cur + 1;
+    } else if (act === 'add-set') {
+      const last = en.sets[en.sets.length - 1];
+      en.sets.push({ weight: last ? last.weight : null, reps: null, rir: null, done: false });
+    } else if (act === 'del-set') {
+      en.sets.pop();
+    } else if (act === 'cardio-done') {
+      en.cardio.done = !en.cardio.done;
+      if (en.cardio.done) {
+        DB.save(); viewActive();
+        const next = a.entries.findIndex((x) => !entryDone(x));
+        if (next >= 0) setTimeout(() => go(next), 700);
+        return;
+      }
+    } else if (act === 'info') {
+      const ex = DB.exercise(en.exerciseId);
+      const t = en.target || {};
+      await sheet(`<h2>${esc(en.name)}</h2>
+        <p class="small">Plan: ${esc(t.sets ? t.sets + ' × ' + t.reps : '–')}${t.weight !== '' && t.weight != null ? ' · ' + fmtNum(t.weight) + ' kg' : ''}${t.rest ? ' · Pause ' + fmtRest(t.rest) : ''}</p>
+        ${t.note ? `<p class="small">${esc(t.note)}</p>` : ''}
+        ${equipText(ex) ? `<p class="small muted">${esc(equipText(ex))}</p>` : ''}
+        ${en.suggestion ? `<p class="small suggestion">Vorschlag: ${fmtNum(en.suggestion.weight)} kg × ${en.suggestion.reps} · ${esc(en.suggestion.reason)}</p>` : ''}
+        <button class="btn-block" value="cancel">Schließen</button>`);
+      return;
+    } else if (act === 'history') {
+      const rows = [];
+      const ws = DB.get().workouts;
+      for (let i = ws.length - 1; i >= 0 && rows.length < 6; i--) {
+        const x = ws[i].entries.find((y) => y.exerciseId === en.exerciseId && y.sets.length);
+        if (x) rows.push(`<div class="card"><div class="muted small">${new Date(ws[i].startedAt).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })} · ${esc(ws[i].dayName)}</div>
+          <div class="small">${x.sets.map((y) => `${fmtNum(y.weight)}×${y.reps}${y.rir != null ? ' @' + y.rir : ''}`).join(' · ')}</div></div>`);
+      }
+      await sheet(`<h2>Historie: ${esc(en.name)}</h2>${rows.join('') || '<p class="muted">Noch keine Daten.</p>'}<button class="btn-block" value="cancel">Schließen</button>`);
+      return;
+    } else if (act === 'notes') {
+      return notesSheet();
+    } else if (act === 'menu' || act === 'equip' || act === 'swap') {
+      let action = act;
+      if (act === 'menu') {
+        const r = await sheet(`<h2>${esc(en.name)}</h2>
+          ${ci > 0 ? '<button class="btn-block" name="action" value="up">Weiter nach vorne</button>' : ''}
+          ${ci < a.entries.length - 1 ? '<button class="btn-block" name="action" value="down">Weiter nach hinten</button>' : ''}
+          <button class="btn-block btn-danger" name="action" value="remove">Aus diesem Training entfernen</button>
+          <button class="btn-block" value="cancel">Abbrechen</button>`);
+        if (!r) return;
+        action = r.action;
+      }
+      if (action === 'up') { [a.entries[ci - 1], a.entries[ci]] = [a.entries[ci], a.entries[ci - 1]]; a.current = ci - 1; }
+      if (action === 'down') { [a.entries[ci + 1], a.entries[ci]] = [a.entries[ci], a.entries[ci + 1]]; a.current = ci + 1; }
+      if (action === 'remove') a.entries.splice(ci, 1);
+      if (action === 'equip') {
+        const ex = DB.exercise(en.exerciseId);
+        if (!ex || !(await equipSheet(ex))) return;
+        if (en.suggestion) en.suggestion = suggest({ ...en.target, exerciseId: en.exerciseId }, ex, a.recovery);
+      }
+      if (action === 'swap') {
+        const id = await pickExercise();
+        if (!id) return;
+        en.exerciseId = id; en.name = DB.exercise(id).name;
+        en.suggestion = suggest({ ...en.target, exerciseId: id }, DB.exercise(id), a.recovery);
+      }
+    } else return;
+    DB.save();
+    viewActive();
+  };
+}
+
+// Kopfzeile nach dem Training wieder normal machen
+function resetTop() {
+  const top = $('.topbar');
+  top.classList.remove('workout-top');
+  const m = $('#w-menu'); if (m) m.remove();
+}
+
+function currentHtml(en, ei, a) {
+  const ex = DB.exercise(en.exerciseId);
+  const kind = equipKind(ex, en);
+  const { title, sub } = splitName(en.name, kind);
+  const t = en.target || {};
+  const chips = `<div class="chips">
+      <button class="chip" data-act="notes" aria-label="Notiz">✎</button>
+      <button class="chip" data-act="info" aria-label="Info">i</button>
+      <button class="chip" data-act="swap">⇄ Tauschen</button>
+      <button class="chip" data-act="history">📈 Historie</button>
+      ${en.cardio ? '' : '<button class="chip" data-act="equip">⚖︎ Gewichte</button>'}
+      <button class="chip" data-act="menu" aria-label="Mehr">•••</button>
+    </div>`;
+  const head = `<div class="ex-head"><div class="ex-title">${esc(title)}</div><div class="ex-sub">${esc(sub)}</div>
+    <div class="muted small">${a.entries.length > 1 ? `Übung ${ei + 1} von ${a.entries.length} · ` : ''}Plan ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div></div>`;
+
+  if (en.cardio) {
+    const c = en.cardio;
+    return `${head}${chips}<div class="card set-card">
+      <div class="row">
+        <div><label>Gerät</label><input data-e="${ei}" data-c="device" value="${esc(c.device)}" placeholder="Laufband/Rad"></div>
+        <div><label>Dauer (min)</label><input data-e="${ei}" data-c="minutes" inputmode="decimal" value="${fmtNum(c.minutes)}" placeholder="${esc(t.reps || '')}"></div>
+        <div><label>Ø Puls</label><input data-e="${ei}" data-c="hr" inputmode="numeric" value="${fmtNum(c.hr)}"></div>
+      </div>
+      <button class="btn-block ${c.done ? 'btn-good' : 'btn-primary'}" data-act="cardio-done">${c.done ? '✓ Erledigt' : 'Als erledigt markieren'}</button></div>`;
+  }
+  const sg = en.suggestion;
+  const last = lastText(en.exerciseId);
+  return `${head}${chips}
+    ${last || sg ? `<div class="hint-box">${last ? `<div>${esc(last)}</div>` : ''}${sg ? `<div class="suggestion">Vorschlag: ${fmtNum(sg.weight)} kg × ${sg.reps}${sg.reason ? ' · ' + esc(sg.reason) : ''}</div>` : ''}</div>` : ''}
+    <div class="card set-card">
+      <div class="set-grid set-head"><span>#</span><span>Wdh.</span><span>KG${kind === 'dumbbell' ? '<small>pro Seite</small>' : ''}</span><span>RIR</span><span></span></div>
+      ${en.sets.map((x, si) => `<div class="set-grid ${x.done ? 'set-done' : ''}">
+        <span class="set-no">${si + 1}</span>
+        <input data-e="${ei}" data-s="${si}" data-f="reps" inputmode="numeric" value="${fmtNum(x.reps)}" placeholder="${sg ? sg.reps : ''}">
+        <input data-e="${ei}" data-s="${si}" data-f="weight" inputmode="decimal" value="${fmtNum(x.weight)}" placeholder="${fmtNum(sg ? sg.weight : '')}">
+        <button class="rir ${x.rir != null ? 'set' : ''}" data-act="rir" data-s="${si}" aria-label="RIR">${x.rir != null ? x.rir : '–'}</button>
+        <button class="check" data-act="done" data-s="${si}" aria-label="Satz erledigt">✓</button>
+      </div>`).join('')}
+      <div class="row set-btns">
+        <button data-act="del-set" ${en.sets.length ? '' : 'disabled'}>−</button>
+        <button data-act="add-set">+</button>
+      </div>
+    </div>`;
+}
 function beep() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -269,154 +584,3 @@ function lastText(exerciseId) {
   return `Letztes Mal (${d}): ${sets}`;
 }
 
-function viewActive() {
-  const s = DB.get();
-  const a = s.active;
-  setHeader(a.dayName, { action: `<span class="badge" id="clock">${elapsed(a.startedAt)}</span>` });
-  clearInterval(window._clock);
-  window._clock = setInterval(() => { const c = $('#clock'); if (c) c.textContent = elapsed(a.startedAt); else clearInterval(window._clock); }, 1000);
-
-  const rec = a.recovery ? RECOVERY[a.recovery] : null;
-  view.innerHTML = `
-    ${rec ? `<div class="card rec-card rec-${a.recovery}"><strong>WHOOP ${rec.label}${a.recoveryPct != null ? ' · ' + a.recoveryPct + ' %' : ''}</strong><div class="small">${rec.hint}</div></div>` : ''}
-    ${a.entries.map((en, ei) => entryHtml(en, ei)).join('')}
-    <button class="btn-block" id="add-ex">+ Übung hinzufügen</button>
-    <label>Notiz zum Training</label>
-    <textarea id="w-notes" rows="2" placeholder="z. B. Schulter etwas gezwickt">${esc(a.notes)}</textarea>
-    <button class="btn-block btn-primary" id="finish">Training beenden</button>
-    <button class="btn-block btn-danger" id="discard">Training verwerfen</button>`;
-
-  // Eingaben direkt speichern
-  view.oninput = (e) => {
-    const t = e.target;
-    if (t.id === 'w-notes') { a.notes = t.value; return DB.save(); }
-    const en = a.entries[t.dataset.e];
-    if (!en) return;
-    if (t.dataset.c) { en.cardio[t.dataset.c] = t.dataset.c === 'device' ? t.value : parseNum(t.value); }
-    else { en.sets[t.dataset.s][t.dataset.f] = parseNum(t.value); }
-    DB.save();
-  };
-
-  view.onclick = async (e) => {
-    const b = e.target.closest('[data-act]');
-    if (!b) return;
-    const ei = Number(b.dataset.e);
-    const en = a.entries[ei];
-    const act = b.dataset.act;
-    if (act === 'done') {
-      const si = Number(b.dataset.s);
-      const set = en.sets[si];
-      if (!set.done) {
-        // leere Felder mit dem Vorschlag füllen
-        const prev = en.sets[si - 1];
-        if (set.weight == null) set.weight = prev && prev.weight != null ? prev.weight : en.suggestion?.weight ?? null;
-        if (set.reps == null) set.reps = en.suggestion?.reps ?? null;
-        set.done = true;
-        Rest.start(en.target.rest || 90);
-      } else set.done = false;
-    } else if (act === 'add-set') {
-      const last = en.sets[en.sets.length - 1];
-      en.sets.push({ weight: last ? last.weight : null, reps: null, rir: null, done: false });
-    } else if (act === 'del-set') {
-      en.sets.pop();
-    } else if (act === 'cardio-done') {
-      en.cardio.done = !en.cardio.done;
-    } else if (act === 'menu') {
-      const r = await sheet(`<h2>${esc(en.name)}</h2>
-        ${ei > 0 ? '<button class="btn-block" name="action" value="up">Nach oben</button>' : ''}
-        <button class="btn-block" name="action" value="equip">Verfügbare Gewichte</button>
-        <button class="btn-block" name="action" value="swap">Übung tauschen</button>
-        <button class="btn-block btn-danger" name="action" value="remove">Aus diesem Training entfernen</button>
-        <button class="btn-block" value="cancel">Abbrechen</button>`);
-      if (!r) return;
-      if (r.action === 'up') [a.entries[ei - 1], a.entries[ei]] = [a.entries[ei], a.entries[ei - 1]];
-      if (r.action === 'remove') a.entries.splice(ei, 1);
-      if (r.action === 'equip') {
-        const ex = DB.exercise(en.exerciseId);
-        if (!ex || !(await equipSheet(ex))) return;
-        if (en.suggestion) en.suggestion = suggest({ ...en.target, exerciseId: en.exerciseId }, ex, a.recovery);
-      }
-      if (r.action === 'swap') {
-        const id = await pickExercise();
-        if (!id) return;
-        en.exerciseId = id; en.name = DB.exercise(id).name;
-        en.suggestion = suggest({ ...en.target, exerciseId: id }, DB.exercise(id), a.recovery);
-      }
-    } else return;
-    DB.save();
-    viewActive();
-  };
-
-  $('#add-ex').onclick = async () => {
-    const id = await pickExercise();
-    if (!id) return;
-    const ex = DB.exercise(id);
-    const item = { exerciseId: id, sets: 3, reps: '8-12', weight: '', rest: 90 };
-    const cardio = isCardio(ex, item);
-    const sg = suggest(item, ex, a.recovery);
-    a.entries.push({
-      id: DB.uid(), exerciseId: id, name: ex.name, target: { ...item, note: '' },
-      suggestion: cardio ? null : sg,
-      cardio: cardio ? { device: '', minutes: null, hr: null, done: false } : null,
-      sets: cardio ? [] : Array.from({ length: 3 }, () => ({ weight: null, reps: null, rir: null, done: false })),
-    });
-    DB.save();
-    viewActive();
-  };
-
-  $('#discard').onclick = async () => {
-    if (!(await confirmSheet('Training verwerfen? Alle Eingaben gehen verloren.', 'Verwerfen'))) return;
-    Rest.stop();
-    delete s.active; DB.save(); route();
-  };
-
-  $('#finish').onclick = async () => {
-    const open = a.entries.reduce((n, en) => n + en.sets.filter((x) => !x.done).length, 0);
-    if (open && !(await confirmSheet(`${open} Satz/Sätze nicht abgehakt. Trotzdem beenden? Nicht abgehakte Sätze werden nicht gespeichert.`, 'Beenden'))) return;
-    Rest.stop();
-    const w = structuredClone(a);
-    w.finishedAt = new Date().toISOString();
-    w.entries = w.entries
-      .map((en) => ({ ...en, sets: en.sets.filter((x) => x.done) }))
-      .filter((en) => en.sets.length || (en.cardio && (en.cardio.done || en.cardio.minutes)));
-    s.workouts.push(w);
-    delete s.active;
-    DB.save();
-    location.hash = `#/history/${w.id}`;
-  };
-}
-
-function entryHtml(en, ei) {
-  const t = en.target || {};
-  const head = `<div class="row"><div style="flex:1"><h3>${esc(en.name)}</h3>
-      <div class="muted small">Plan: ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div>
-      ${equipText(DB.exercise(en.exerciseId)) ? `<div class="muted small">${esc(equipText(DB.exercise(en.exerciseId)))}</div>` : ''}</div>
-      <button class="btn-small" style="flex:0" data-act="menu" data-e="${ei}">•••</button></div>`;
-  if (en.cardio) {
-    const c = en.cardio;
-    return `<div class="card ${c.done ? 'entry-done' : ''}">${head}
-      <div class="row" style="margin-top:8px">
-        <div><label>Gerät</label><input data-e="${ei}" data-c="device" value="${esc(c.device)}" placeholder="Laufband/Rad"></div>
-        <div><label>Dauer (min)</label><input data-e="${ei}" data-c="minutes" inputmode="decimal" value="${fmtNum(c.minutes)}" placeholder="${esc(t.reps || '')}"></div>
-        <div><label>Ø Puls</label><input data-e="${ei}" data-c="hr" inputmode="numeric" value="${fmtNum(c.hr)}"></div>
-      </div>
-      <button class="btn-block btn-small ${c.done ? 'btn-good' : ''}" data-act="cardio-done" data-e="${ei}">${c.done ? '✓ Erledigt' : 'Als erledigt markieren'}</button></div>`;
-  }
-  const sg = en.suggestion;
-  const last = lastText(en.exerciseId);
-  return `<div class="card">${head}
-    ${last ? `<div class="small last-time">${esc(last)}</div>` : ''}
-    ${sg ? `<div class="small suggestion">Vorschlag: ${fmtNum(sg.weight)} kg × ${sg.reps}${sg.reason ? ' · ' + esc(sg.reason) : ''}</div>` : ''}
-    <div class="set-grid set-head"><span>Satz</span><span>kg</span><span>Wdh</span><span>RIR</span><span></span></div>
-    ${en.sets.map((x, si) => `<div class="set-grid ${x.done ? 'set-done' : ''}">
-      <span class="set-no">${si + 1}</span>
-      <input data-e="${ei}" data-s="${si}" data-f="weight" inputmode="decimal" value="${fmtNum(x.weight)}" placeholder="${fmtNum(sg ? sg.weight : '')}">
-      <input data-e="${ei}" data-s="${si}" data-f="reps" inputmode="numeric" value="${fmtNum(x.reps)}" placeholder="${sg ? sg.reps : ''}">
-      <input data-e="${ei}" data-s="${si}" data-f="rir" inputmode="numeric" value="${fmtNum(x.rir)}" placeholder="–">
-      <button class="check" data-act="done" data-e="${ei}" data-s="${si}" aria-label="Satz erledigt">✓</button>
-    </div>`).join('')}
-    <div class="row" style="margin-top:8px">
-      <button class="btn-small" data-act="add-set" data-e="${ei}">+ Satz</button>
-      ${en.sets.length ? `<button class="btn-small" data-act="del-set" data-e="${ei}">− Satz</button>` : ''}
-    </div></div>`;
-}

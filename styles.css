@@ -133,3 +133,46 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 .highlight { background: linear-gradient(135deg, #1f2d4d, #1a1d24); line-height: 1.8; }
 .chart { width: 100%; height: auto; margin: 12px 0 4px; }
 .card a.small { color: var(--accent); text-decoration: none; display: inline-block; margin-top: 6px; }
+
+/* ---------- Training: eine Übung pro Seite ---------- */
+.workout-top { border-bottom: 0; background: var(--bg); }
+.workout-top h1 { text-align: center; font-size: 22px; font-variant-numeric: tabular-nums; }
+.round-btn { width: 44px; height: 44px; border-radius: 50%; padding: 0; font-size: 20px; background: var(--card2); }
+.rest-pill { display: flex; align-items: center; gap: 8px; border-radius: 22px; padding: 8px 14px; background: var(--card2); font-variant-numeric: tabular-nums; font-weight: 600; }
+.rest-ring { width: 18px; height: 18px; border-radius: 50%; --p: 0;
+  background: conic-gradient(var(--accent) calc(var(--p) * 360deg), #4a505c 0); }
+.rest-pill.running { background: #1f2d4d; color: #fff; }
+.ex-strip { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 12px; margin: 0 -16px 0; padding-left: 16px; padding-right: 16px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.ex-strip::-webkit-scrollbar { display: none; }
+.ex-tile { position: relative; flex: 0 0 auto; width: 64px; height: 64px; border-radius: 16px; padding: 10px; background: var(--card); scroll-snap-align: center; color: #6f7887; }
+.ex-tile .eq-icon { width: 100%; height: 100%; fill: currentColor; }
+.ex-tile.active { background: #18333a; color: #7fd6e0; outline: 2px solid #4fb8c4; }
+.ex-tile.done { color: #3d4a50; }
+.ex-tile .tick { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 800; color: #7fd6e0; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.ex-tile.add { font-size: 26px; color: var(--muted); }
+.ex-head { margin: 10px 2px 10px; }
+.ex-title { font-size: 26px; font-weight: 800; line-height: 1.15; }
+.ex-sub { font-size: 20px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: 0 0 auto; border-radius: 20px; padding: 9px 14px; background: var(--card); border: 1px solid #2c303a; font-size: 15px; font-weight: 600; }
+.hint-box { font-size: 13px; color: var(--muted); margin: 0 2px 10px; }
+.set-card { padding: 12px 10px 14px; }
+.set-card .set-grid { grid-template-columns: 30px 1fr 1fr 52px 48px; }
+.set-card .set-head span { font-size: 14px; }
+.set-head small { display: block; font-size: 11px; }
+.set-card input { font-size: 20px; font-weight: 600; background: transparent; border-color: transparent; }
+.set-card input:focus { border-color: var(--accent); background: var(--card2); }
+.set-card .set-no { font-size: 18px; }
+.rir { width: 36px; height: 36px; border-radius: 50%; padding: 0; margin: 0 auto; font-weight: 700; background: #2d323e; color: var(--muted); }
+.rir.set { background: #f2cf4a; color: #1b1600; }
+.set-card .check { width: 40px; height: 40px; border-radius: 10px; margin-left: auto; }
+.set-card .set-done .check { background: #7fd6e0; color: #0d2a2e; }
+.set-card .set-done input { background: transparent; border-color: transparent; }
+.set-btns { margin-top: 12px; }
+.set-btns button { background: #26323a; color: #7fd6e0; font-size: 22px; padding: 8px; }
+.ex-nav { display: flex; gap: 8px; margin-top: 12px; }
+.ex-nav .btn { flex: 1; }
+.ex-nav .btn:disabled { opacity: .35; }
+.w-progress { position: fixed; left: 24px; right: 24px; bottom: calc(68px + var(--safe-bottom)); height: 8px; border-radius: 4px; background: #26323a; overflow: hidden; z-index: 4; }
+.w-progress div { height: 100%; background: #7fd6e0; border-radius: 4px; transition: width .3s; }

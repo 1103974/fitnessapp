@@ -354,6 +354,8 @@ function route() {
   const [, page = 'plans', id] = location.hash.split('/');
   view.onclick = null;
   view.oninput = null;
+  view.ontouchstart = view.ontouchend = null;
+  resetTop();
   document.querySelectorAll('.tabbar a').forEach((a) =>
     a.classList.toggle('active', a.dataset.tab === ({ plan: 'plans', exercise: 'history' }[page] || page)));
   ({ plans: viewPlans, plan: () => viewPlan(id), workout: viewWorkout, history: () => viewHistory(id), exercise: () => viewExercise(id), settings: viewSettings }[page] || viewPlans)();
