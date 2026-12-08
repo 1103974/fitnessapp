@@ -165,7 +165,8 @@ function viewPlan(id) {
   if (!plan) return (location.hash = '#/plans');
   setHeader(plan.name, { back: '#/plans', action: '<button class="btn-small" id="plan-menu">•••</button>' });
 
-  view.innerHTML = plan.days.map((d, di) => `
+  const notesHtml = plan.notes ? `<div class="card"><div class="muted small" style="white-space:pre-line">${esc(plan.notes)}</div></div>` : '';
+  view.innerHTML = notesHtml + plan.days.map((d, di) => `
     <div class="card" data-day="${d.id}">
       <div class="row"><h3 style="flex:1">${esc(d.name)}</h3>
         <button class="btn-small" data-act="day-menu" style="flex:0">•••</button></div>
@@ -250,13 +251,17 @@ function viewPlan(id) {
     const r = await sheet(`
       <h2>Plan bearbeiten</h2>
       <label>Name</label><input name="name" value="${esc(plan.name)}">
-      <button class="btn-block btn-primary" name="action" value="rename">Umbenennen</button>
+      <label>Hinweise zum Plan</label><textarea name="notes" rows="4">${esc(plan.notes)}</textarea>
+      <button class="btn-block btn-primary" name="action" value="rename">Speichern</button>
       <button class="btn-block" name="action" value="copy">Plan duplizieren</button>
       <button class="btn-block btn-danger" name="action" value="delete">Plan löschen</button>
       <button class="btn-block" value="cancel">Abbrechen</button>`);
     if (!r) return;
     const s = DB.get();
-    if (r.action === 'rename' && r.name.trim()) plan.name = r.name.trim();
+    if (r.action === 'rename') {
+      if (r.name.trim()) plan.name = r.name.trim();
+      plan.notes = String(r.notes || '').trim();
+    }
     if (r.action === 'copy') {
       const copy = structuredClone(plan);
       copy.id = DB.uid(); copy.name += ' (Kopie)';
