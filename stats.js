@@ -195,15 +195,15 @@ function viewExercise(id) {
 
 function chartSvg(points) {
   if (points.length < 2) return '';
-  const W = 320, H = 110, P = 8;
+  const W = 320, H = 120, P = 14;
   const ys = points.map((p) => p.y);
   const lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
   const xy = points.map((p, i) => [P + (i * (W - 2 * P)) / (points.length - 1), H - P - ((p.y - lo) * (H - 2 * P)) / span]);
   return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Verlauf e1RM">
     <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${xy.map((p) => p.join(',')).join(' ')}"/>
     ${xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="var(--accent)"/>`).join('')}
-    <text x="${W - P}" y="14" text-anchor="end" fill="var(--muted)" font-size="11">${fmtNum(Math.round(hi))} kg</text>
-    <text x="${W - P}" y="${H - 2}" text-anchor="end" fill="var(--muted)" font-size="11">${fmtNum(Math.round(lo))} kg</text></svg>`;
+    <text x="${P}" y="12" text-anchor="start" fill="var(--muted)" font-size="11">${fmtNum(Math.round(hi))} kg</text>
+    <text x="${P}" y="${H - 1}" text-anchor="start" fill="var(--muted)" font-size="11">${fmtNum(Math.round(lo))} kg</text></svg>`;
 }
 
 // ---------- Export für Claude ----------
