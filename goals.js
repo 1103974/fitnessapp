@@ -29,7 +29,8 @@ function goalStatus(g) {
   const since = Date.now() - 56 * 86400000;
   const pts = sess.filter((x) => new Date(x.at).getTime() >= since).map((x) => [new Date(x.at).getTime() / 86400000, x.best]);
   let eta = null, perWeek = null;
-  if (pts.length >= 3) {
+  const span = pts.length ? pts[pts.length - 1][0] - pts[0][0] : 0;
+  if (pts.length >= 3 && span >= 7) {
     const n = pts.length, mx = pts.reduce((a, p) => a + p[0], 0) / n, my = pts.reduce((a, p) => a + p[1], 0) / n;
     const sxx = pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0);
     const slope = sxx ? pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / sxx : 0;
@@ -38,7 +39,7 @@ function goalStatus(g) {
   }
   let verdict = '';
   if (hit) verdict = `Erreicht am ${new Date(hit.at).toLocaleDateString('de-DE')} 🎉`;
-  else if (pts.length < 3) verdict = 'Prognose ab 3 Einheiten in den letzten 8 Wochen';
+  else if (pts.length < 3 || span < 7) verdict = 'Prognose ab 3 Einheiten über mindestens eine Woche';
   else if (!eta) verdict = 'Zurzeit kein Aufwärtstrend';
   else if (g.deadline && eta > new Date(g.deadline + 'T23:59')) verdict = `Zu langsam: voraussichtlich ${eta.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}`;
   else verdict = `Im Plan: voraussichtlich ${eta.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}`;
