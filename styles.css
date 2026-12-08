@@ -209,3 +209,22 @@ button.set-no.drop { color: #ff9f43; }
 .mg-plan { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .6; }
 .mg-num { font-size: 14px; font-weight: 700; text-align: right; }
 .mg-num span { font-weight: 400; font-size: 12px; }
+
+/* ---------- Kraftziele & Muskelkarte ---------- */
+.goal-card { display: block; width: 100%; text-align: left; }
+.goal-pct { flex: 0 !important; font-weight: 800; color: var(--accent); }
+.goal-bar { height: 8px; background: #262a33; border-radius: 4px; overflow: hidden; margin: 8px 0 6px; }
+.goal-bar div { height: 100%; background: var(--accent); border-radius: 4px; }
+.goal-bar div.hit { background: var(--good); }
+.goal-bar div.late { background: #ff9f43; }
+.goal-hit { color: var(--good); }
+.goal-line { color: #7fd6e0; font-size: 13px; font-weight: 600; margin-top: 6px; }
+.goal-hit-card { border: 1px solid rgba(60,207,122,.5); }
+.seg { display: flex; background: var(--card2); border-radius: 10px; padding: 3px; margin-bottom: 10px; }
+.seg button { flex: 1; padding: 7px; font-size: 14px; background: transparent; border-radius: 8px; }
+.seg button.on { background: #3a4150; font-weight: 600; }
+.body-wrap { display: flex; gap: 4px; }
+.body-svg { flex: 1; width: 50%; height: auto; }
+.body-svg path[data-m] { cursor: pointer; }
+.body-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+.body-legend span { display: inline-block; width: 14px; height: 10px; border-radius: 3px; }

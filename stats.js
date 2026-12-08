@@ -98,8 +98,9 @@ function viewHistory(id) {
   const s = DB.get();
   setHeader('Verlauf', { action: s.workouts.length ? '<button class="btn-small btn-primary" id="export-claude">Für Claude</button>' : '' });
   if (!s.workouts.length) {
-    view.innerHTML = `<div class="empty"><p>Noch keine Trainings gespeichert.</p></div>${bodyCardHtml()}`;
+    view.innerHTML = `<div class="empty"><p>Noch keine Trainings gespeichert.</p></div>${goalsCardHtml()}${bodyCardHtml()}`;
     bindBodyCard();
+    bindGoalsCard();
     return;
   }
   const tw = weekSummary(0), lw = weekSummary(1);
@@ -115,6 +116,8 @@ function viewHistory(id) {
     <div class="muted small" style="margin-top:8px">Trainingszeit ${tw.min} min${tw.cardioMin ? ` · davon Cardio ${fmtNum(tw.cardioMin)} min` : ''}</div>
     <div class="muted small">Vorwoche: ${lw.count} Trainings · ${lw.sets} Sätze · ${fmtKg(lw.volume)} kg ${deltaHtml(tw.volume, lw.count ? lw.volume : null, ' kg')}</div></div>
 
+    ${goalsCardHtml()}
+    ${bodyMapHtml()}
     ${muscleCardHtml()}
     ${bodyCardHtml()}
 
@@ -132,6 +135,8 @@ function viewHistory(id) {
   $('#export-claude').onclick = exportForClaude;
   bindBodyCard();
   bindMuscleCard();
+  bindGoalsCard();
+  bindBodyMap();
 }
 
 function viewWorkoutSummary(id) {
@@ -155,6 +160,7 @@ function viewWorkoutSummary(id) {
       <div class="small">${daysSinceBackup() === Infinity ? 'Du hast noch nie ein Backup gespeichert.' : `Letztes Backup vor ${Math.floor(daysSinceBackup())} Tagen.`} Deine Daten liegen nur auf diesem iPhone.</div>
       <button class="btn-block btn-primary" id="backup-now">Backup jetzt in Dateien sichern</button></div>` : ''}
 
+    ${goalsHitIn(w).map((g) => `<div class="card goal-hit-card">🎯🎉 <strong>Kraftziel erreicht:</strong> ${esc(DB.exercise(g.exerciseId)?.name || '')} ${esc(goalLabel(g))}</div>`).join('')}
     <div class="card highlight">
       ${a.prCount ? `<div>🏆 <strong>${a.prCount} Übung${a.prCount === 1 ? '' : 'en'} mit neuem Bestwert</strong></div>` : ''}
       <div>📈 ${a.improved} Übung${a.improved === 1 ? '' : 'en'} besser als beim letzten Mal</div>
@@ -267,6 +273,8 @@ function exportMarkdown(workouts) {
     }
     out.push('');
   }
+  const gm = goalsMarkdown();
+  if (gm) out.push(gm);
   // nach Kalenderwoche gruppieren
   const weeks = new Map();
   for (const w of workouts) {

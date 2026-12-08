@@ -550,7 +550,8 @@ function currentHtml(en, ei, a) {
   const head = `<div class="ex-head"><div class="ex-title">${esc(title)}</div><div class="ex-sub">${esc(sub)}</div>
     <div class="muted small">${a.entries.length > 1 ? `Übung ${ei + 1} von ${a.entries.length} · ` : ''}Plan ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div>
     ${en.ss ? `<div class="ss-hint">⛓ Supersatz mit ${ssMembers(a, en).filter((i) => i !== ei).map((i) => esc(a.entries[i].name)).join(', ')}</div>` : ''}
-    ${ex && ex.note ? `<div class="ex-note">📌 ${esc(ex.note)}</div>` : ''}</div>`;
+    ${ex && ex.note ? `<div class="ex-note">📌 ${esc(ex.note)}</div>` : ''}
+    ${typeof goalLineHtml === 'function' ? goalLineHtml(en.exerciseId) : ''}</div>`;
 
   if (en.cardio) {
     const c = en.cardio;
