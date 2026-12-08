@@ -50,13 +50,13 @@ function analyzeWorkout(w) {
     const prs = [];
     if (prior) {
       if (st.maxW > prior.maxW) prs.push('Gewicht');
-      if (st.best > prior.best + 0.01) prs.push('e1RM');
+      if (st.best >= prior.best + 0.5) prs.push('e1RM');
       if (st.volume > prior.volume) prs.push('Volumen');
     }
     let delta = null;
     if (prior && prior.last) {
       delta = st.best - prior.last.st.best;
-      if (delta > 0.01) improved++;
+      if (delta >= 0.5) improved++;
     }
     if (prs.length) prCount++;
     rows.push({ en, st, prior, prs, delta });
