@@ -152,7 +152,7 @@ function startWorkout(planId, dayId, recovery, recoveryPct) {
     const sg = suggest(item, ex, recovery);
     return {
       id: DB.uid(), exerciseId: item.exerciseId, name: ex ? ex.name : 'Übung',
-      target: { sets: item.sets, reps: item.reps, weight: item.weight, rest: item.rest, note: item.note },
+      target: { sets: item.sets, reps: item.reps, weight: item.weight, rest: item.rest || defaultRest(ex), note: item.note },
       suggestion: cardio ? null : sg,
       cardio: cardio ? { device: '', minutes: null, hr: null, done: false } : null,
       sets: cardio ? [] : Array.from({ length: sg.sets }, () => ({ weight: null, reps: null, rir: null, done: false })),
@@ -175,6 +175,64 @@ function startWorkout(planId, dayId, recovery, recoveryPct) {
   location.hash = '#/workout';
   route();
 }
+
+// Standardpause, wenn im Plan keine steht: Grundübungen länger, Isolation kürzer
+const COMPOUND = /Kniebeuge|Kreuzheben|Bankdrücken|Rudern|Klimmzug|Schulterdrücken|Overhead|Beinpresse|Hip Thrust|Dips|Rumänisch/i;
+function defaultRest(ex) {
+  if (!ex) return 90;
+  if (ex.group === 'Cardio') return 0;
+  return equipKind(ex, { name: ex.name }) === 'barbell' || COMPOUND.test(ex.name) ? 150 : 90;
+}
+const restOf = (en) => (en && en.target && en.target.rest) || defaultRest(en && DB.exercise(en.exerciseId));
+
+// Pausenzeit einer Übung ändern und im Plan merken
+function setEntryRest(a, en, sec) {
+  en.target = { ...(en.target || {}), rest: sec };
+  const plan = a.planId && DB.plan(a.planId);
+  const day = plan && plan.days.find((d) => d.id === a.dayId);
+  const item = day && day.items.find((i) => i.exerciseId === en.exerciseId);
+  if (item) item.rest = sec;
+  DB.save();
+  return !!item;
+}
+
+// ---------- Ton ----------
+// iOS spielt Töne nur, wenn der Audiokanal einmal durch einen Tipp freigeschaltet wurde
+const Sound = {
+  ctx: null,
+  on() { return DB.get().settings.sound !== false; },
+  unlock() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (navigator.audioSession) { try { navigator.audioSession.type = 'transient'; } catch {} }
+        this.ctx = new AC();
+        const b = this.ctx.createBuffer(1, 1, 22050), src = this.ctx.createBufferSource();
+        src.buffer = b; src.connect(this.ctx.destination); src.start(0);
+      }
+      if (this.ctx.state !== 'running') this.ctx.resume();
+    } catch {}
+  },
+  tone(freq, at, dur, vol) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.value = freq; o.connect(g); g.connect(c.destination);
+    const t = c.currentTime + at;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  tick() { if (this.on() && this.ctx) try { this.tone(1046, 0, 0.09, 0.18); } catch {} },
+  gong() {
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    if (!this.on()) return;
+    this.unlock();
+    if (!this.ctx) return;
+    try { [[659, 0], [880, 0.16], [1319, 0.32]].forEach(([f, t]) => this.tone(f, t, 0.9, 0.35)); } catch {}
+  },
+};
+['pointerdown', 'touchend'].forEach((ev) => document.addEventListener(ev, () => Sound.unlock(), { passive: true }));
 
 // ---------- Pausentimer (Anzeige in der Kopfzeile) ----------
 const Rest = {
@@ -203,7 +261,8 @@ const Rest = {
   left() { return Math.max(0, Math.ceil((this.end - Date.now()) / 1000)); },
   render() {
     const pill = $('#rest-pill');
-    if (this.end && this.left() <= 0) { clearInterval(this.tick); this.end = 0; beep(); }
+    if (this.end && this.left() <= 0) { clearInterval(this.tick); this.end = 0; this.lastTick = null; beep(); }
+    else if (this.end) { const l = this.left(); if (l <= 3 && l >= 1 && this.lastTick !== l) { this.lastTick = l; Sound.tick(); } }
     if (!pill) return;
     const run = this.end > 0;
     const sec = run ? this.left() : Number(pill.dataset.rest || 0);
@@ -249,6 +308,20 @@ function splitName(name, kind) {
   return { title, sub };
 }
 
+// Voraussichtliches Ende: offene Sätze × (45 s Satz + Pause), Cardio nach Planminuten
+function workoutEta(a) {
+  let sec = 0, lastRest = 0;
+  a.entries.forEach((x) => {
+    if (x.cardio) { if (!x.cardio.done) sec += (parseInt(String((x.target && x.target.reps) || '').match(/\d+/)?.[0], 10) || 20) * 60; return; }
+    const open = x.sets.filter((y) => !y.done).length;
+    if (open) { lastRest = restOf(x); sec += open * (45 + lastRest); }
+  });
+  sec = Math.max(0, sec - lastRest);
+  if (Rest.running()) sec += Rest.left();
+  if (!sec) return '';
+  return 'fertig ca. ' + new Date(Date.now() + sec * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+
 const entryDone = (en) => (en.cardio ? en.cardio.done : en.sets.length > 0 && en.sets.every((x) => x.done));
 
 function viewActive() {
@@ -263,15 +336,15 @@ function viewActive() {
   setHeader('', {});
   const top = $('.topbar');
   top.classList.add('workout-top');
-  $('#title').innerHTML = `<span id="clock">${elapsed(a.startedAt)}</span>`;
+  $('#title').innerHTML = `<span id="clock">${elapsed(a.startedAt)}</span><span id="eta">${workoutEta(a)}</span>`;
   $('#back').hidden = true;
-  $('#top-action').innerHTML = `<button class="rest-pill" id="rest-pill" data-rest="${en && en.target ? en.target.rest || 0 : 0}">
+  $('#top-action').innerHTML = `<button class="rest-pill" id="rest-pill" data-rest="${en ? restOf(en) : 0}">
       <span class="rest-ring"></span><span class="rest-txt"></span></button>`;
   top.insertAdjacentHTML('afterbegin', '<button class="round-btn" id="w-menu" aria-label="Menü">☰</button>');
   clearInterval(window._clock);
   window._clock = setInterval(() => {
     const c = $('#clock');
-    if (c && DB.get().active) c.textContent = elapsed(a.startedAt); else clearInterval(window._clock);
+    if (c && DB.get().active) { c.textContent = elapsed(a.startedAt); const et = $('#eta'); if (et) et.textContent = workoutEta(a); } else clearInterval(window._clock);
   }, 1000);
 
   const total = a.entries.reduce((n, x) => n + (x.cardio ? 1 : x.sets.length), 0);
@@ -294,7 +367,8 @@ function viewActive() {
       ${allDone ? '<button class="btn btn-primary" data-act="finish">Training beenden</button>'
         : `<button class="btn" data-act="next" ${ci >= a.entries.length - 1 ? 'disabled' : ''}>Weiter ›</button>`}
     </div>
-    <div style="height:28px"></div>
+    <div style="height:${quickSet(en) >= 0 ? 100 : 28}px"></div>
+    ${quickSet(en) >= 0 ? `<button class="quick-done" data-act="quick">${quickLabel(en)}</button>` : ''}
     <div class="w-progress"><div style="width:${window._lastProg ?? 0}%"></div></div>`;
   // Fortschritt und Animationen: vom alten Stand aus weiterlaufen lassen
   const prog = total ? (100 * doneCount) / total : 0;
@@ -319,6 +393,7 @@ function viewActive() {
     if (t.dataset.c) x.cardio[t.dataset.c] = t.dataset.c === 'device' ? t.value : parseNum(t.value);
     else x.sets[t.dataset.s][t.dataset.f] = parseNum(t.value);
     DB.save();
+    const q = $('.quick-done'); if (q && x === en) q.innerHTML = quickLabel(en);
   };
 
   // Wischen zum Blättern
@@ -332,13 +407,17 @@ function viewActive() {
   };
 
   $('#rest-pill').onclick = async () => {
+    const cur = en ? restOf(en) : 90;
     const r = await sheet(`<h2>Pause</h2>
       <div class="row"><button name="a" value="-15">−15 s</button><button name="a" value="15">+15 s</button></div>
-      ${Rest.running() ? '<button class="btn-block btn-primary" name="a" value="stop">Pause beenden</button>' : `<button class="btn-block btn-primary" name="a" value="start">Pause starten (${fmtRest(en && en.target ? en.target.rest : 90) || '1:30 min'})</button>`}
+      ${Rest.running() ? '<button class="btn-block btn-primary" name="a" value="stop">Pause beenden</button>' : `<button class="btn-block btn-primary" name="a" value="start">Pause starten (${fmtRest(cur)})</button>`}
+      ${en && !en.cardio ? `<p class="small muted" style="margin:14px 0 6px">Pausenzeit für ${esc(en.name)} (wird im Plan gemerkt)</p>
+      <div class="rest-pick">${[60, 90, 120, 150, 180, 240].map((v) => `<button name="r" value="${v}" class="${v === cur ? 'btn-primary' : ''}">${fmtRest(v).replace(' min', '')}</button>`).join('')}</div>` : ''}
       <button class="btn-block" value="cancel">Schließen</button>`);
     if (!r) return;
+    if (r.r) { setEntryRest(a, en, Number(r.r)); viewActive(); return; }
     if (r.a === 'stop') Rest.stop();
-    else if (r.a === 'start') Rest.start((en && en.target && en.target.rest) || 90);
+    else if (r.a === 'start') Rest.start(cur);
     else Rest.add(Number(r.a));
   };
 
@@ -369,7 +448,7 @@ function viewActive() {
     const id = await pickExercise();
     if (!id) return;
     const ex = DB.exercise(id);
-    const item = { exerciseId: id, sets: 3, reps: '8-12', weight: '', rest: 90 };
+    const item = { exerciseId: id, sets: 3, reps: '8-12', weight: '', rest: defaultRest(ex) };
     const cardio = isCardio(ex, item);
     const sg = suggest(item, ex, a.recovery);
     a.entries.push({
@@ -409,6 +488,11 @@ function viewActive() {
     if (act === 'finish') return finishWorkout();
     if (act === 'add-ex') return addExercise();
     if (!en) return;
+    if (act === 'quick') {
+      const c = view.querySelector(`[data-act="done"][data-s="${quickSet(en)}"]`);
+      if (c) c.click();
+      return;
+    }
     if (act === 'done') {
       const si = Number(b.dataset.s);
       const set = en.sets[si];
@@ -427,18 +511,18 @@ function viewActive() {
           const later = mem.slice(k + 1).find(open);
           if (later != null) { viewActive(); setTimeout(() => { if (DB.get().active && a.current === ci) go(later); }, 450); return; }
           const first = mem.find(open);
-          if (first != null) { Rest.start(en.target.rest || 90); viewActive(); setTimeout(() => { if (DB.get().active && a.current === ci) go(first); }, 700); return; }
+          if (first != null) { Rest.start(restOf(en)); viewActive(); setTimeout(() => { if (DB.get().active && a.current === ci) go(first); }, 700); return; }
         }
         if (entryDone(en)) {
           // Übung fertig → zur nächsten offenen Übung blättern
           const next = a.entries.findIndex((x, i) => i > ci && !entryDone(x));
           const any = next >= 0 ? next : a.entries.findIndex((x) => !entryDone(x));
-          if (any >= 0) Rest.start(en.target.rest || 90);
+          if (any >= 0) Rest.start(restOf(en));
           viewActive();
           if (any >= 0) setTimeout(() => { if (DB.get().active && a.current === ci) go(any); }, 700);
           return;
         }
-        Rest.start(en.target.rest || 90);
+        Rest.start(restOf(en));
       } else set.done = false;
     } else if (act === 'rir') {
       const si = Number(b.dataset.s);
@@ -559,6 +643,16 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && DB.get().active && location.hash.startsWith('#/workout')) keepAwake(true);
 });
 
+// Einhand-Knopf: nächster offener Satz mit den Werten, die beim Abhaken gespeichert würden
+const quickSet = (en) => (!en || en.cardio ? -1 : en.sets.findIndex((x) => !x.done));
+function quickLabel(en) {
+  const si = quickSet(en), x = en.sets[si], prev = en.sets[si - 1], sg = en.suggestion || {};
+  const w = x.weight != null ? x.weight : prev && prev.weight != null ? prev.weight : sg.weight;
+  const r = x.reps != null ? x.reps : sg.reps;
+  const val = [w != null && w !== '' ? fmtNum(w) + ' kg' : '', r != null ? r + ' Wdh' : ''].filter(Boolean).join(' × ');
+  return `<span class="qd-check">✓</span><span><strong>Satz ${si + 1} fertig</strong>${val ? `<small>${val}</small>` : ''}</span>`;
+}
+
 function resetTop() {
   if (!(DB.get().active && location.hash.startsWith('#/workout'))) keepAwake(false);
   const top = $('.topbar');
@@ -618,19 +712,7 @@ function currentHtml(en, ei, a) {
       <div class="muted small" style="margin-top:8px;text-align:center">Satznummer antippen = Dropsatz (D)</div>
     </div>`;
 }
-function beep() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.25, 0.5].forEach((t) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.25, ctx.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.2);
-      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2);
-    });
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-  } catch {}
-}
+function beep() { Sound.gong(); }
 
 // ---------- Ansicht: Training ----------
 // Nächster Trainingstag: der Tag nach dem zuletzt trainierten im selben Plan

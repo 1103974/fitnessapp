@@ -202,7 +202,7 @@ function viewPlan(id) {
     if (act === 'add') {
       const exId = await pickExercise();
       if (!exId) return;
-      const it = { id: DB.uid(), exerciseId: exId, sets: 3, reps: '8-12', weight: '', rest: 90, note: '' };
+      const it = { id: DB.uid(), exerciseId: exId, sets: 3, reps: '8-12', weight: '', rest: defaultRest(DB.exercise(exId)), note: '' };
       const r = await editItemSheet(it, true);
       if (!r || r.action !== 'save') return;
       Object.assign(it, normalizeItem(r));
@@ -341,6 +341,12 @@ function viewSettings() {
       <button class="btn-block" id="import">Backup importieren</button>
       <input type="file" id="import-file" accept="application/json,.json" hidden>
     </div>
+    <div class="section-title">Training</div>
+    <div class="card">
+      <label class="check-row"><input type="checkbox" id="sound" ${s.settings.sound !== false ? 'checked' : ''}> Ton am Pausenende (mit 3-2-1-Countdown)</label>
+      <p class="muted small">Hinweis: Ist das iPhone stumm geschaltet oder die App im Hintergrund, bleibt es still.</p>
+      <button class="btn-block" id="sound-test">Ton testen</button>
+    </div>
     <div class="section-title">Eigene Übungen (${custom.length})</div>
     <div class="card">
       ${custom.length ? custom.map((e) => `<div class="ex-row"><div class="grow">${esc(e.name)}</div>
@@ -348,6 +354,8 @@ function viewSettings() {
     </div>
     <p class="muted small" style="text-align:center">${s.exercises.length} Übungen · ${s.plans.length} Pläne · ${s.workouts.length} Trainings</p>`;
 
+  $('#sound').onchange = (e) => { s.settings.sound = e.target.checked; DB.save(); };
+  $('#sound-test').onclick = () => { Sound.unlock(); const was = s.settings.sound; s.settings.sound = true; Sound.gong(); s.settings.sound = was; };
   $('#export').onclick = async () => { if (await doBackup()) viewSettings(); };
   $('#import').onclick = () => $('#import-file').click();
   $('#import-file').onchange = async (e) => {
