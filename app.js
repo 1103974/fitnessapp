@@ -122,6 +122,7 @@ function editItemSheet(it, isNew = false) {
       <div><label>Pause (Sek.)</label><input name="rest" type="number" inputmode="numeric" step="15" min="0" value="${esc(it.rest)}"></div>
     </div>
     <label>Notiz</label><input name="note" value="${esc(it.note)}" placeholder="z. B. Sitzhöhe 4">
+    ${equipFieldsHtml(ex)}
     <button class="btn-block btn-primary" value="save" name="action">Speichern</button>
     ${isNew ? '' : '<button class="btn-block btn-danger" value="delete" name="action" formnovalidate>Aus dem Tag entfernen</button>'}
     <button class="btn-block" value="cancel" formnovalidate>Abbrechen</button>`);
@@ -175,7 +176,8 @@ function viewPlan(id) {
         const ex = DB.exercise(it.exerciseId);
         return `<div class="ex-row" data-item="${it.id}">
           <div class="grow" data-act="edit"><strong>${esc(ex ? ex.name : '(gelöschte Übung)')}</strong>
-            <div class="muted small">${esc(itemSummary(it))}${it.note ? ' · ' + esc(it.note) : ''}</div></div>
+            <div class="muted small">${esc(itemSummary(it))}${it.note ? ' · ' + esc(it.note) : ''}</div>
+            ${equipText(ex) ? `<div class="muted small">${esc(equipText(ex))}</div>` : ''}</div>
           <div class="tools">
             <button data-act="up" ${ii === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
             <button data-act="down" ${ii === d.items.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
@@ -200,13 +202,14 @@ function viewPlan(id) {
       const r = await editItemSheet(it, true);
       if (!r || r.action !== 'save') return;
       Object.assign(it, normalizeItem(r));
+      await applyEquip(it, r);
       day.items.push(it);
     } else if (act === 'edit') {
       const it = day.items[idx];
       const r = await editItemSheet(it);
       if (!r) return;
       if (r.action === 'delete') day.items.splice(idx, 1);
-      else Object.assign(it, normalizeItem(r));
+      else { Object.assign(it, normalizeItem(r)); await applyEquip(it, r); }
     } else if (act === 'up' || act === 'down') {
       const j = act === 'up' ? idx - 1 : idx + 1;
       [day.items[idx], day.items[j]] = [day.items[j], day.items[idx]];
@@ -277,6 +280,11 @@ function viewPlan(id) {
     DB.save();
     viewPlan(id);
   };
+}
+
+async function applyEquip(it, r) {
+  const err = saveEquip(DB.exercise(it.exerciseId), r);
+  if (err) await sheet(`<h2>Gewichte nicht gespeichert</h2><p>${esc(err)}</p><button class="btn-block" value="cancel">OK</button>`);
 }
 
 function normalizeItem(r) {

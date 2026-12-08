@@ -32,6 +32,70 @@ function weightStep(name, weight) {
   return weight >= 100 ? 5 : 2.5;
 }
 
+// ---------- Verfügbare Gewichte je Übung (Gerät, Hanteln, Steckgewichte) ----------
+// ex.equip = { min, max, step } oder { list: [..] } für unregelmäßige Stufen
+function weightOptions(ex) {
+  const e = ex && ex.equip;
+  if (!e) return null;
+  if (e.list && e.list.length) return [...e.list].sort((a, b) => a - b);
+  if (e.min == null || e.max == null || !e.step) return null;
+  const out = [];
+  for (let w = e.min; w <= e.max + 1e-9 && out.length < 1000; w = Math.round((w + e.step) * 1000) / 1000) out.push(w);
+  return out;
+}
+// Nächstes verfügbares Gewicht über w; null = Maximum erreicht
+function nextWeight(ex, w) {
+  const o = weightOptions(ex);
+  if (!o) return w + weightStep(ex ? ex.name : '', w);
+  const n = o.find((x) => x > w + 1e-9);
+  return n == null ? null : n;
+}
+function snapWeight(ex, w) {
+  const o = weightOptions(ex);
+  if (!o || w == null) return w;
+  return o.reduce((b, x) => (Math.abs(x - w) < Math.abs(b - w) ? x : b), o[0]);
+}
+function equipText(ex) {
+  const e = ex && ex.equip;
+  if (!e) return '';
+  if (e.list && e.list.length) return 'Gewichte: ' + e.list.map(fmtNum).join(', ') + ' kg';
+  if (e.min == null) return '';
+  return `Gewichte: ${fmtNum(e.min)}–${fmtNum(e.max)} kg in ${fmtNum(e.step)}er-Schritten`;
+}
+function equipFieldsHtml(ex) {
+  const e = (ex && ex.equip) || {};
+  return `<div class="section-title" style="margin-top:16px">Verfügbare Gewichte (optional)</div>
+    <div class="row">
+      <div><label>Kleinstes (kg)</label><input name="eqMin" inputmode="decimal" value="${fmtNum(e.min)}" placeholder="z. B. 5"></div>
+      <div><label>Größtes (kg)</label><input name="eqMax" inputmode="decimal" value="${fmtNum(e.max)}" placeholder="z. B. 100"></div>
+      <div><label>Schritt (kg)</label><input name="eqStep" inputmode="decimal" value="${fmtNum(e.step)}" placeholder="z. B. 2,5"></div>
+    </div>
+    <label>Oder unregelmäßige Stufen als Liste</label>
+    <input name="eqList" value="${e.list ? e.list.map(fmtNum).join('; ') : ''}" placeholder="z. B. 5; 7,5; 10; 12,5; 15; 20">
+    <p class="muted small">Gilt für diese Übung in allen Plänen. Vorschläge werden auf diese Gewichte gerundet, und am Maximum schlägt die App mehr Wiederholungen vor.</p>`;
+}
+// Liest die Felder aus einem Formular-Ergebnis; gibt eine Fehlermeldung zurück oder ''
+function saveEquip(ex, r) {
+  if (!ex || !('eqMin' in r)) return '';
+  const list = String(r.eqList || '').split(/[;\s]+/).map(parseNum).filter((n) => n != null && n >= 0);
+  const min = parseNum(r.eqMin), max = parseNum(r.eqMax), step = parseNum(r.eqStep);
+  if (list.length) { ex.equip = { list: [...new Set(list)].sort((a, b) => a - b) }; return ''; }
+  if (min == null && max == null && step == null) { delete ex.equip; return ''; }
+  if (min == null || max == null || !step || step <= 0 || max < min) return 'Bitte kleinstes, größtes Gewicht und Schritt angeben (größtes ≥ kleinstes, Schritt > 0).';
+  ex.equip = { min, max, step };
+  return '';
+}
+async function equipSheet(ex) {
+  const r = await sheet(`<h2>${esc(ex.name)}</h2>${equipFieldsHtml(ex)}
+    <button class="btn-block btn-primary" name="action" value="save">Speichern</button>
+    <button class="btn-block" value="cancel">Abbrechen</button>`);
+  if (!r) return false;
+  const err = saveEquip(ex, r);
+  if (err) { await sheet(`<h2>${esc(err)}</h2><button class="btn-block" value="cancel">OK</button>`); return false; }
+  DB.save();
+  return true;
+}
+
 // Letzter Eintrag dieser Übung mit erledigten Sätzen
 function lastEntry(exerciseId) {
   const ws = DB.get().workouts;
@@ -57,15 +121,22 @@ function suggest(item, ex, recovery) {
     weight = lastW || weight;
     const allTop = done.length >= (item.sets || 1) && done.every((s) => s.reps >= hi);
     if (allTop && recovery !== 'yellow' && recovery !== 'red') {
-      weight = weight + weightStep(ex ? ex.name : '', weight);
-      reps = lo;
-      reason = `Alle Sätze am oberen Ende (${hi}) → +${fmtNum(weightStep(ex ? ex.name : '', lastW))} kg`;
+      const nw = nextWeight(ex, weight);
+      if (nw == null) {
+        reps = Math.max(...done.map((s) => s.reps)) + 1;
+        reason = `Gerätemaximum (${fmtNum(weight)} kg) → über Wdh steigern`;
+      } else {
+        reason = `Alle Sätze am oberen Ende (${hi}) → +${fmtNum(Math.round((nw - weight) * 100) / 100)} kg`;
+        weight = nw;
+        reps = lo;
+      }
     } else {
       const best = Math.min(hi, Math.max(...done.map((s) => s.reps)) + (allTop ? 0 : 1));
       reps = Math.max(lo, best);
       reason = allTop ? 'Ampel gelb/rot → Gewicht halten' : 'Gleiches Gewicht, 1 Wdh mehr anpeilen';
     }
   }
+  if (weight != null) weight = snapWeight(ex, weight);
   let sets = item.sets || 1;
   if (recovery === 'red') sets = Math.max(1, Math.round(sets * 2 / 3));
   return { weight, reps, sets, reason };
@@ -253,12 +324,18 @@ function viewActive() {
     } else if (act === 'menu') {
       const r = await sheet(`<h2>${esc(en.name)}</h2>
         ${ei > 0 ? '<button class="btn-block" name="action" value="up">Nach oben</button>' : ''}
+        <button class="btn-block" name="action" value="equip">Verfügbare Gewichte</button>
         <button class="btn-block" name="action" value="swap">Übung tauschen</button>
         <button class="btn-block btn-danger" name="action" value="remove">Aus diesem Training entfernen</button>
         <button class="btn-block" value="cancel">Abbrechen</button>`);
       if (!r) return;
       if (r.action === 'up') [a.entries[ei - 1], a.entries[ei]] = [a.entries[ei], a.entries[ei - 1]];
       if (r.action === 'remove') a.entries.splice(ei, 1);
+      if (r.action === 'equip') {
+        const ex = DB.exercise(en.exerciseId);
+        if (!ex || !(await equipSheet(ex))) return;
+        if (en.suggestion) en.suggestion = suggest({ ...en.target, exerciseId: en.exerciseId }, ex, a.recovery);
+      }
       if (r.action === 'swap') {
         const id = await pickExercise();
         if (!id) return;
@@ -312,7 +389,8 @@ function viewActive() {
 function entryHtml(en, ei) {
   const t = en.target || {};
   const head = `<div class="row"><div style="flex:1"><h3>${esc(en.name)}</h3>
-      <div class="muted small">Plan: ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div></div>
+      <div class="muted small">Plan: ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div>
+      ${equipText(DB.exercise(en.exerciseId)) ? `<div class="muted small">${esc(equipText(DB.exercise(en.exerciseId)))}</div>` : ''}</div>
       <button class="btn-small" style="flex:0" data-act="menu" data-e="${ei}">•••</button></div>`;
   if (en.cardio) {
     const c = en.cardio;
