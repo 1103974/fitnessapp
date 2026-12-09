@@ -13,6 +13,29 @@ function setHeader(title, { back = null, action = '' } = {}) {
 }
 
 // Öffnet ein Bottom-Sheet. Gibt ein Promise mit den Formularwerten zurück (oder null bei Abbruch).
+const WD_NAMES = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const WD_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+// Einmalig: feste Wochentage für Markus' Mesozyklus-Plan (Mo Upper … So Cardio)
+(function migrateWeekdays() {
+  const s = DB.get();
+  s.settings = s.settings || {};
+  if (s.settings.weekdaysMigrated) return;
+  const map = { upper: [1], lower: [2], cardio: [3, 0], push: [4], pull: [5], legs: [6], leg: [6] };
+  for (const p of s.plans) {
+    if (p.days.some((d) => d.weekdays && d.weekdays.length)) continue;
+    const names = p.days.map((d) => d.name.toLowerCase());
+    if (!['upper', 'lower', 'push', 'pull'].every((k) => names.some((n) => n.includes(k)))) continue;
+    for (const d of p.days) {
+      const n = d.name.toLowerCase();
+      const k = Object.keys(map).find((key) => n.includes(key));
+      if (k) d.weekdays = map[k];
+    }
+  }
+  s.settings.weekdaysMigrated = true;
+  DB.save();
+})();
+
 function sheet(html, { onOpen } = {}) {
   const dlg = $('#sheet');
   const form = $('#sheet-form');
@@ -171,7 +194,7 @@ function viewPlan(id) {
   const notesHtml = plan.notes ? `<div class="card"><div class="muted small" style="white-space:pre-line">${esc(plan.notes)}</div></div>` : '';
   view.innerHTML = notesHtml + plan.days.map((d, di) => `
     <div class="card" data-day="${d.id}">
-      <div class="row"><h3 style="flex:1">${esc(d.name)}</h3>
+      <div class="row"><h3 style="flex:1">${esc(d.name)}${d.weekdays && d.weekdays.length ? ` <span class="muted small">${WD_ORDER.filter((w) => d.weekdays.includes(w)).map((w) => WD_NAMES[w]).join(', ')}</span>` : ''}</h3>
         <button class="btn-small" data-act="day-menu" style="flex:0">•••</button></div>
       ${d.items.length ? '' : '<p class="muted small">Noch keine Übungen.</p>'}
       ${d.items.map((it, ii) => {
@@ -222,13 +245,20 @@ function viewPlan(id) {
       const r = await sheet(`
         <h2>${esc(day.name)}</h2>
         <label>Name</label><input name="name" value="${esc(day.name)}">
-        <button class="btn-block btn-primary" name="action" value="rename">Umbenennen</button>
+        <label>Feste Wochentage (optional)</label>
+        <div class="wd-pick">${WD_ORDER.map((w) => `<label><input type="checkbox" name="wd${w}" ${(day.weekdays || []).includes(w) ? 'checked' : ''}><span>${WD_NAMES[w]}</span></label>`).join('')}</div>
+        <button class="btn-block btn-primary" name="action" value="rename">Speichern</button>
         ${di > 0 ? '<button class="btn-block" name="action" value="up">Tag nach oben</button>' : ''}
         <button class="btn-block" name="action" value="copy">Tag duplizieren</button>
         <button class="btn-block btn-danger" name="action" value="delete">Tag löschen</button>
         <button class="btn-block" value="cancel">Abbrechen</button>`);
       if (!r) return;
-      if (r.action === 'rename' && r.name.trim()) day.name = r.name.trim();
+      if (r.action === 'rename') {
+        if (r.name.trim()) day.name = r.name.trim();
+        day.weekdays = WD_ORDER.filter((w) => r['wd' + w]);
+        // Ein Wochentag gehört nur zu einem Tag des Plans
+        for (const o of plan.days) if (o !== day && o.weekdays) o.weekdays = o.weekdays.filter((w) => !day.weekdays.includes(w));
+      }
       if (r.action === 'up') [plan.days[di - 1], plan.days[di]] = [plan.days[di], plan.days[di - 1]];
       if (r.action === 'copy') {
         plan.days.splice(di + 1, 0, { id: DB.uid(), name: day.name + ' (Kopie)', items: day.items.map((i) => ({ ...i, id: DB.uid() })) });

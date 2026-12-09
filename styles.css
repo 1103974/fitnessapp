@@ -181,6 +181,8 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 
 /* ---------- Heute dran, Supersätze, Dropsätze, Notizen ---------- */
 .list-item.today { background: linear-gradient(135deg, #1f2d4d, #1a1d24); border: 1px solid #2f4a80; }
+.list-item.upcoming { border: 1px solid #2a2f3a; }
+.list-item.upcoming .go { color: var(--muted, #8a93a6); font-weight: 600; white-space: nowrap; }
 .list-item.today .go { color: var(--accent); font-weight: 700; white-space: nowrap; }
 button.set-no { background: transparent; padding: 6px 0; font-size: 16px; font-weight: 700; color: var(--muted); }
 .set-card button.set-no { font-size: 18px; }
@@ -281,3 +283,10 @@ button:active { transform: scale(.95); }
 .workout-top h1 { line-height: 1.1; }
 #eta { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
 #eta:empty { display: none; }
+
+/* ---------- Feste Wochentage ---------- */
+.wd-pick { display: flex; gap: 6px; margin-bottom: 12px; }
+.wd-pick label { flex: 1; margin: 0; }
+.wd-pick input { display: none; }
+.wd-pick span { display: block; text-align: center; padding: 8px 0; border-radius: 8px; border: 1px solid #2a2f3a; color: var(--muted); font-weight: 600; }
+.wd-pick input:checked + span { background: var(--accent); border-color: var(--accent); color: #fff; }
