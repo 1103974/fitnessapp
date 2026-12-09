@@ -750,8 +750,11 @@ function viewWorkout() {
   for (const w of s.workouts) lastByDay[w.dayId] = w.startedAt;
   const fmtDate = (iso) => new Date(iso).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
   const nd = nextDay();
-  view.innerHTML = (nd ? `<div class="section-title">Heute dran</div>
-    <button class="list-item start-day today" data-plan="${nd.plan.id}" data-day="${nd.day.id}" style="width:100%;text-align:left">
+  // Wurde heute (lokales Datum) schon trainiert, ist der nächste Tag erst morgen dran
+  const localDay = (d) => new Date(d).toLocaleDateString('sv-SE');
+  const doneToday = s.workouts.some((w) => w.startedAt && localDay(w.startedAt) === localDay(Date.now()));
+  view.innerHTML = (nd ? `<div class="section-title">${doneToday ? 'Heute erledigt ✓ · als Nächstes (morgen)' : 'Heute dran'}</div>
+    <button class="list-item start-day ${doneToday ? 'upcoming' : 'today'}" data-plan="${nd.plan.id}" data-day="${nd.day.id}" style="width:100%;text-align:left">
       <div class="grow"><strong>${esc(nd.day.name)}</strong>
       <div class="muted small">${esc(nd.plan.name)} · ${nd.day.items.length} Übungen${nd.after ? ' · danach ' + esc(nd.after.name) : ''}</div></div>
       <span class="go">Start ▶</span></button>` : '') + s.plans.map((p) => `
