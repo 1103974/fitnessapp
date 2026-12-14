@@ -371,6 +371,14 @@ function viewSettings() {
       <button class="btn-block" id="import">Backup importieren</button>
       <input type="file" id="import-file" accept="application/json,.json" hidden>
     </div>
+    <div class="section-title">Trainingsplan</div>
+    <div class="card">
+      <p class="muted small">Neue Sätze, Wdh. und Gewichte aus dem Projekt „Trainingsplan“ übernehmen. Der Verlauf bleibt erhalten.</p>
+      ${s.settings.lastPlanUpdate ? `<p class="small">Zuletzt aktualisiert: <strong>${new Date(s.settings.lastPlanUpdate).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}</strong></p>` : ''}
+      <button class="btn-block btn-primary" id="plan-update">Plan aktualisieren</button>
+      <button class="btn-block" id="plan-copy">Aktuellen Plan als Text kopieren</button>
+      ${s.settings.planUndo && DB.plan(s.settings.planUndo.planId) ? '<button class="btn-block btn-danger" id="plan-undo">Letzte Aktualisierung rückgängig</button>' : ''}
+    </div>
     <div class="section-title">Training</div>
     <div class="card">
       <label class="check-row"><input type="checkbox" id="sound" ${s.settings.sound !== false ? 'checked' : ''}> Ton am Pausenende (mit 3-2-1-Countdown)</label>
@@ -386,6 +394,20 @@ function viewSettings() {
 
   $('#sound').onchange = (e) => { s.settings.sound = e.target.checked; DB.save(); };
   $('#sound-test').onclick = () => { Sound.unlock(); const was = s.settings.sound; s.settings.sound = true; Sound.gong(); s.settings.sound = was; };
+  $('#plan-update').onclick = async () => { await viewPlanUpdate(); viewSettings(); };
+  $('#plan-copy').onclick = async () => {
+    let plan = s.plans[0];
+    if (s.plans.length > 1) {
+      const r = await sheet(`<h2>Welcher Plan?</h2>${s.plans.map((p) => `<button class="btn-block" name="pid" value="${p.id}">${esc(p.name)}</button>`).join('')}<button class="btn-block" value="cancel">Abbrechen</button>`);
+      plan = r && DB.plan(r.pid);
+    }
+    if (plan) copyText(PlanUpdate.toText(plan), $('#plan-copy'));
+  };
+  if ($('#plan-undo')) $('#plan-undo').onclick = async () => {
+    if (!(await confirmSheet('Letzte Plan-Aktualisierung rückgängig machen?', 'Rückgängig'))) return;
+    PlanUpdate.undo();
+    viewSettings();
+  };
   $('#export').onclick = async () => { if (await doBackup()) viewSettings(); };
   $('#import').onclick = () => $('#import-file').click();
   $('#import-file').onchange = async (e) => {
