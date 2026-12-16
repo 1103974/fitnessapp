@@ -398,7 +398,7 @@ function viewActive() {
 
   // Wischen zum Blättern
   let sx = null, sy = null;
-  view.ontouchstart = (e) => { if (e.target.closest('.ex-strip')) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; };
+  view.ontouchstart = (e) => { sx = null; if (e.target.closest('.ex-strip, .chips, input')) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; };
   view.ontouchend = (e) => {
     if (sx == null) return;
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
@@ -473,6 +473,7 @@ function viewActive() {
     s.workouts.push(w);
     delete s.active;
     DB.save();
+    if (typeof Backup !== 'undefined') Backup.afterWorkout();
     resetTop();
     location.hash = `#/history/${w.id}`;
     if (typeof showFinishScreen === 'function') setTimeout(() => showFinishScreen(w), 50);
@@ -616,16 +617,96 @@ function viewActive() {
         if (!ex || !(await equipSheet(ex))) return;
         if (en.suggestion) en.suggestion = suggest({ ...en.target, exerciseId: en.exerciseId }, ex, a.recovery);
       }
-      if (action === 'swap') {
-        const id = await pickExercise();
-        if (!id) return;
-        en.exerciseId = id; en.name = DB.exercise(id).name;
-        en.suggestion = suggest({ ...en.target, exerciseId: id }, DB.exercise(id), a.recovery);
-      }
+      if (action === 'swap' && !(await swapExercise(a, ci))) return;
     } else return;
     DB.save();
     viewActive();
   };
+}
+
+// ---------- Übung tauschen ----------
+// Alternativen für dieselben Hauptmuskeln (bzw. dieselbe Muskelgruppe), bereits trainierte zuerst.
+function swapCandidates(ex, a) {
+  const used = new Set(a.entries.map((x) => x.exerciseId));
+  const mus = (e) => (typeof exerciseMuscles === 'function' ? exerciseMuscles(e) : []);
+  const prim = new Set(mus(ex).filter(([, f]) => f >= 1).map(([m]) => m));
+  const all = new Set(mus(ex).map(([m]) => m));
+  const cardio = ex && ex.group === 'Cardio';
+  return DB.get().exercises
+    .filter((e) => e.id !== ex.id && !used.has(e.id) && (e.group === 'Cardio') === cardio)
+    .map((e) => {
+      let score = e.group === ex.group ? 1 : 0;
+      for (const [m, f] of mus(e)) {
+        if (f >= 1 && prim.has(m)) score += 3;
+        else if (all.has(m)) score += 0.3;
+      }
+      return { e, score, last: lastEntry(e.id) };
+    })
+    .filter((c) => c.score >= 1)
+    .sort((x, y) => y.score - x.score || !!y.last - !!x.last || x.e.name.localeCompare(y.e.name, 'de'))
+    .slice(0, 8);
+}
+
+async function swapExercise(a, ci) {
+  const en = a.entries[ci];
+  const ex = DB.exercise(en.exerciseId) || { id: en.exerciseId, name: en.name, group: '' };
+  const plan = a.planId && DB.plan(a.planId);
+  const day = plan && plan.days.find((d) => d.id === a.dayId);
+  const item = day && day.items.find((i) => i.exerciseId === en.exerciseId);
+  const cands = swapCandidates(ex, a);
+  const lastShort = (l) => {
+    if (!l) return 'noch nicht trainiert';
+    const s = l.entry.sets.filter((x) => x.done && !x.drop);
+    const top = s.reduce((b, x) => (b == null || (x.weight ?? 0) > (b.weight ?? 0) ? x : b), null);
+    return top ? `zuletzt ${fmtNum(top.weight)} kg × ${top.reps}` : '';
+  };
+  const r = await sheet(`<h2>${esc(en.name)} tauschen</h2>
+    <p class="muted small">Gerät besetzt? Alternativen für dieselben Muskeln. Sätze und Wdh. bleiben, der Vorschlag kommt aus dem Verlauf der neuen Übung.</p>
+    <div class="picker-list swap-list">
+      ${cands.map((c) => `<button type="button" data-id="${c.e.id}"><span>${esc(c.e.name)}</span><small class="muted">${esc(lastShort(c.last))}</small></button>`).join('')
+        || '<p class="muted small">Keine passende Alternative gefunden.</p>'}
+      <button type="button" data-id="other" class="swap-other">Andere Übung wählen …</button>
+    </div>
+    ${item ? `<label class="check-row"><input type="checkbox" name="keep" value="1"> Auch im Plan dauerhaft ersetzen</label>` : ''}
+    <button class="btn-block" value="cancel">Abbrechen</button>`, {
+    onOpen(form, done) {
+      $('.swap-list', form).onclick = (e) => {
+        const b = e.target.closest('button[data-id]');
+        if (b) done({ id: b.dataset.id, keep: !!(form.keep && form.keep.checked) });
+      };
+    },
+  });
+  if (!r) return false;
+  let id = r.id;
+  if (id === 'other') { id = await pickExercise(); if (!id) return false; }
+  const nex = DB.exercise(id);
+  if (!nex || id === en.exerciseId) return false;
+
+  // Ohne Verlauf der neuen Übung passt das Plangewicht der alten nicht → leer lassen
+  const target = { ...(en.target || {}), weight: lastEntry(id) ? (en.target || {}).weight : '' };
+  const cardio = isCardio(nex, target);
+  const sg = cardio ? null : suggest({ ...target, exerciseId: id }, nex, a.recovery);
+  const done = en.sets.filter((x) => x.done);
+  const openCount = Math.max(1, en.sets.length - done.length);
+  const fresh = {
+    exerciseId: id, name: nex.name, swappedFrom: en.swappedFrom || en.name, target, suggestion: sg,
+    cardio: cardio ? { device: '', minutes: null, hr: null, done: false } : null,
+    sets: cardio ? [] : Array.from({ length: openCount }, () => ({ weight: null, reps: null, rir: null, done: false })),
+  };
+  if (done.length) {
+    // Bereits gemachte Sätze bleiben bei der alten Übung, der Rest läuft mit der neuen weiter
+    en.sets = done;
+    a.entries.splice(ci + 1, 0, { id: DB.uid(), ...fresh, ...(en.ss ? { ss: en.ss } : {}) });
+    a.current = ci + 1;
+  } else {
+    Object.assign(en, fresh);
+    if (!cardio) delete en.deload;
+  }
+  if (r.keep && item) {
+    item.exerciseId = id;
+    if (!lastEntry(id)) item.weight = '';
+  }
+  return true;
 }
 
 // Kopfzeile nach dem Training wieder normal machen
@@ -665,14 +746,13 @@ function currentHtml(en, ei, a) {
   const kind = equipKind(ex, en);
   const { title, sub } = splitName(en.name, kind);
   const t = en.target || {};
-  const chips = `<div class="chips">
+  const chips = `<div class="chip-bar"><div class="chips">
       <button class="chip" data-act="exnote" aria-label="Notiz zur Übung">✎</button>
       <button class="chip" data-act="info" aria-label="Info">i</button>
       <button class="chip" data-act="swap">⇄ Tauschen</button>
       <button class="chip" data-act="history">📈 Historie</button>
       ${en.cardio ? '' : '<button class="chip" data-act="equip">⚖︎ Gewichte</button>'}
-      <button class="chip" data-act="menu" aria-label="Mehr">•••</button>
-    </div>`;
+    </div><button class="chip chip-more" data-act="menu" aria-label="Mehr">•••</button></div>`;
   const head = `<div class="ex-head"><div class="ex-title">${esc(title)}</div><div class="ex-sub">${esc(sub)}</div>
     <div class="muted small">${a.entries.length > 1 ? `Übung ${ei + 1} von ${a.entries.length} · ` : ''}Plan ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div>
     ${en.ss ? `<div class="ss-hint">⛓ Supersatz mit ${ssMembers(a, en).filter((i) => i !== ei).map((i) => esc(a.entries[i].name)).join(', ')}</div>` : ''}

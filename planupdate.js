@@ -320,6 +320,7 @@ async function viewPlanUpdate() {
     ${m.changes.length ? `<button class="btn-block btn-primary" value="ok" name="ok">Übernehmen</button>` : '<p class="muted small">Keine Änderungen gegenüber dem aktuellen Plan.</p>'}
     <button class="btn-block" value="cancel">Abbrechen</button>`);
   if (!ok || !ok.ok) return;
+  if (typeof Backup !== 'undefined') await Backup.snapshot('Vor Plan-Update');
   PlanUpdate.apply(plan, m.changes);
   await sheet(`<h2>✓ Plan aktualisiert</h2><p class="muted">${m.changes.length} Änderung${m.changes.length === 1 ? '' : 'en'} übernommen. Unter Mehr kannst du das rückgängig machen.</p><button class="btn-block" value="cancel">OK</button>`);
 }

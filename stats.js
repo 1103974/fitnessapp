@@ -160,7 +160,7 @@ function viewWorkoutSummary(id) {
     ${w.notes ? `<p class="small">${esc(w.notes)}</p>` : ''}</div>
 
     ${daysSinceBackup() >= 7 ? `<div class="card backup-card"><div>💾 <strong>Backup fällig</strong></div>
-      <div class="small">${daysSinceBackup() === Infinity ? 'Du hast noch nie ein Backup gespeichert.' : `Letztes Backup vor ${Math.floor(daysSinceBackup())} Tagen.`} Deine Daten liegen nur auf diesem iPhone.</div>
+      <div class="small">${Backup.error() ? `Automatische Sicherung: ${esc(Backup.error())} ` : ''}${daysSinceBackup() === Infinity ? 'Du hast noch nie ein Backup gespeichert.' : `Letztes Backup vor ${Math.floor(daysSinceBackup())} Tagen.`} Deine Daten liegen nur auf diesem iPhone.${Backup.cfg() ? '' : ' Tipp: Unter Mehr → Automatische Sicherung einrichten, dann passiert das von selbst.'}</div>
       <button class="btn-block btn-primary" id="backup-now">Backup jetzt in Dateien sichern</button></div>` : ''}
 
     ${goalsHitIn(w).map((g) => `<div class="card goal-hit-card">🎯🎉 <strong>Kraftziel erreicht:</strong> ${esc(DB.exercise(g.exerciseId)?.name || '')} ${esc(goalLabel(g))}</div>`).join('')}
@@ -270,7 +270,7 @@ function workoutMarkdown(w) {
     const plan = en.target && en.target.sets ? ` [Plan ${en.target.sets} × ${en.target.reps}]` : '';
     const ss = en.ss ? (en.ss === lastSs ? ' (Supersatz ↑)' : ' (Supersatz ↓)') : '';
     lastSs = en.ss || null;
-    lines.push(`- ${en.name}${ss}: ${en.sets.map(fmtSet).join(' | ')}${plan}${r && r.prs.length ? ' 🏆 ' + r.prs.join(', ') : ''}`);
+    lines.push(`- ${en.name}${en.swappedFrom ? ` (statt ${en.swappedFrom})` : ''}${ss}: ${en.sets.map(fmtSet).join(' | ')}${plan}${r && r.prs.length ? ' 🏆 ' + r.prs.join(', ') : ''}`);
   }
   if (w.notes) lines.push(`- Notiz: ${w.notes}`);
   return lines.join('\n');
