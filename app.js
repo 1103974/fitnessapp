@@ -358,15 +358,116 @@ function daysSinceBackup() {
   return lb ? (Date.now() - new Date(lb)) / 86400000 : Infinity;
 }
 
+const fmtStamp = (iso) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+
+// ---------- Automatische Sicherung (GitHub) ----------
+function cloudCardHtml() {
+  const c = Backup.cfg();
+  if (!c) return `<div class="card cloud-card">
+      <p class="small"><strong>☁︎ Automatische Sicherung</strong></p>
+      <p class="muted small">Sichert nach jedem Training von selbst in ein privates GitHub-Repo, ohne Tippen. Ältere Stände bleiben dort abrufbar. Ohne Netz wird es nachgeholt.</p>
+      <button class="btn-block btn-primary" id="cloud-setup">Einrichten</button>
+    </div>`;
+  return `<div class="card cloud-card">
+      <p class="small"><strong>☁︎ Automatische Sicherung</strong> · ${esc(c.repo)}</p>
+      ${c.lastError ? `<p class="small cloud-err">⚠︎ ${esc(c.lastError)}</p>` : ''}
+      <p class="small">Zuletzt gesichert: <strong>${c.lastSync ? fmtStamp(c.lastSync) : 'noch nie'}</strong></p>
+      <div class="row"><button id="cloud-now">Jetzt sichern</button><button id="cloud-restore">Wiederherstellen</button></div>
+      <button class="btn-block" id="cloud-setup">Zugang ändern</button>
+      <button class="btn-block btn-danger" id="cloud-off">Ausschalten</button>
+    </div>`;
+}
+
+async function cloudSetupSheet() {
+  const c = Backup.cfg() || {};
+  const r = await sheet(`<h2>Automatische Sicherung</h2>
+    <ol class="small setup-steps">
+      <li>Auf GitHub ein <strong>privates</strong> Repo anlegen, z. B. „fitnessapp-backup“: <a href="https://github.com/new" target="_blank" rel="noopener">github.com/new</a></li>
+      <li>Einen Token erstellen: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Fine-grained token</a> · Repository access: <em>Only select repositories</em> → das Backup-Repo · Permissions → Contents: <em>Read and write</em> · Ablauf z. B. 1 Jahr.</li>
+      <li>Beides hier eintragen.</li>
+    </ol>
+    <label>Repo</label><input name="repo" value="${esc(c.repo || '')}" placeholder="besitzer/fitnessapp-backup" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    <label>Token</label><input name="token" type="password" placeholder="github_pat_…" autocomplete="off" required>
+    <p class="muted small">Der Token bleibt nur auf diesem iPhone und steht nie in Backup-Dateien.</p>
+    <button class="btn-block btn-primary" value="ok">Verbinden</button>
+    <button class="btn-block" value="cancel">Abbrechen</button>`);
+  if (!r) return;
+  const wait = sheet('<h2>Verbinde mit GitHub …</h2>');
+  try {
+    const { remote } = await Backup.connect(r.repo, r.token);
+    $('#sheet').close();
+    await wait;
+    let info = null;
+    if (remote) { try { const d = JSON.parse(remote); info = { workouts: (d.workouts || []).length, at: d.exportedAt }; } catch { info = { workouts: '?', at: null }; } }
+    if (info) {
+      const pick = await sheet(`<h2>Auf GitHub liegt schon ein Backup</h2>
+        <p class="small">Stand ${info.at ? fmtStamp(info.at) : 'unbekannt'} · ${info.workouts} Trainings.<br>Auf diesem iPhone: ${DB.get().workouts.length} Trainings.</p>
+        <button class="btn-block btn-primary" name="a" value="restore">Backup auf dieses iPhone holen</button>
+        <button class="btn-block" name="a" value="upload">Mit den Daten dieses iPhones überschreiben</button>
+        <button class="btn-block" value="cancel">Später entscheiden</button>`);
+      if (pick && pick.a === 'restore') await Backup.restoreCloud(remote);
+      else if (pick && pick.a === 'upload') await Backup.upload(true);
+    } else await Backup.upload(true);
+  } catch (e) {
+    $('#sheet').close();
+    await wait;
+    await sheet(`<h2>Verbindung fehlgeschlagen</h2><p>${esc(e.message)}</p><button class="btn-block" value="cancel">OK</button>`);
+  }
+  viewSettings();
+}
+
+function bindBackupSettings() {
+  const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
+  on('cloud-setup', cloudSetupSheet);
+  on('cloud-now', async () => {
+    const b = $('#cloud-now'); b.disabled = true; b.textContent = 'Sichere …';
+    await Backup.upload(true);
+    viewSettings();
+  });
+  on('cloud-restore', async () => {
+    if (!(await confirmSheet('Backup von GitHub holen? Die Daten auf diesem iPhone werden ersetzt (vorher wird ein Wiederherstellungspunkt gesetzt).', 'Wiederherstellen'))) return;
+    try { await Backup.restoreCloud(); }
+    catch (e) { await sheet(`<h2>Wiederherstellen fehlgeschlagen</h2><p>${esc(e.message)}</p><button class="btn-block" value="cancel">OK</button>`); }
+    viewSettings();
+  });
+  on('cloud-off', async () => {
+    if (!(await confirmSheet('Automatische Sicherung ausschalten? Das Backup auf GitHub bleibt erhalten.', 'Ausschalten'))) return;
+    Backup.disconnect();
+    viewSettings();
+  });
+  Backup.list().then((snaps) => {
+    const el = $('#snap-list');
+    if (!el) return;
+    el.classList.remove('muted');
+    el.innerHTML = snaps.length
+      ? snaps.map((x) => `<button class="snap-row" data-at="${esc(x.at)}"><span>${fmtStamp(x.at)}</span><small class="muted">${esc(x.reason)} · ${x.workouts} Trainings</small></button>`).join('')
+      : '<span class="muted">Noch keiner. Der erste entsteht nach dem nächsten Training.</span>';
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-at]');
+      if (!b) return;
+      if (!(await confirmSheet(`Auf den Stand vom ${fmtStamp(b.dataset.at)} zurücksetzen? Der aktuelle Stand wird vorher als Punkt gesichert.`, 'Zurücksetzen'))) return;
+      try { await Backup.restoreSnapshot(b.dataset.at); }
+      catch (err) { await sheet(`<h2>Fehlgeschlagen</h2><p>${esc(err.message)}</p><button class="btn-block" value="cancel">OK</button>`); }
+      viewSettings();
+    };
+  });
+}
+
 function viewSettings() {
   setHeader('Mehr');
   const s = DB.get();
   const custom = s.exercises.filter((e) => e.custom);
   view.innerHTML = `
     <div class="section-title">Datensicherung</div>
+    ${cloudCardHtml()}
     <div class="card">
-      <p class="muted small">Alle Daten liegen nur auf diesem iPhone. Sichere sie regelmäßig als Datei, am besten in iCloud Drive.</p>
-      <p class="small">Letztes Backup: <strong>${s.settings.lastBackup ? new Date(s.settings.lastBackup).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : 'noch nie'}</strong></p>
+      <p class="small"><strong>Wiederherstellungspunkte auf diesem iPhone</strong></p>
+      <p class="muted small">Automatisch nach jedem Training, vor Import und Plan-Update und einmal am Tag. Die letzten 15 bleiben.</p>
+      <div id="snap-list" class="small muted">…</div>
+    </div>
+    <div class="card">
+      <p class="small"><strong>Backup als Datei</strong></p>
+      <p class="small">Letztes Backup: <strong>${s.settings.lastBackup ? fmtStamp(s.settings.lastBackup) : 'noch nie'}</strong></p>
       <button class="btn-block" id="export">Backup exportieren</button>
       <button class="btn-block" id="import">Backup importieren</button>
       <input type="file" id="import-file" accept="application/json,.json" hidden>
@@ -409,12 +510,13 @@ function viewSettings() {
     viewSettings();
   };
   $('#export').onclick = async () => { if (await doBackup()) viewSettings(); };
+  bindBackupSettings();
   $('#import').onclick = () => $('#import-file').click();
   $('#import-file').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
     if (!(await confirmSheet('Backup importieren? Deine aktuellen Daten werden ersetzt.', 'Importieren'))) return;
-    try { DB.importJSON(await f.text()); viewSettings(); }
+    try { await Backup.snapshot('Vor Import'); DB.importJSON(await f.text()); viewSettings(); }
     catch (err) { await sheet(`<h2>Import fehlgeschlagen</h2><p>${esc(err.message)}</p><button class="btn-block" value="cancel">OK</button>`); }
   };
   view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
