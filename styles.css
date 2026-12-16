@@ -249,6 +249,10 @@ button.set-no.drop { color: #ff9f43; }
 .fold > summary::-webkit-details-marker { display: none; }
 .fold > summary::after { content: '›'; margin-left: auto; font-size: 20px; transition: transform .2s; }
 .fold[open] > summary::after { transform: rotate(90deg); }
+.week-nav { display: flex; align-items: center; gap: 8px; background: var(--card2); border-radius: 10px; padding: 4px; margin-bottom: 10px; text-align: center; }
+.week-nav button { width: 44px; height: 40px; font-size: 24px; line-height: 1; background: #3a4150; border-radius: 8px; }
+.week-nav button:disabled { opacity: .3; }
+.week-nav .grow { flex: 1; }
 .gain-head { font-weight: 700; margin: 14px 0 8px; }
 .gain-big { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 6px 0 4px; font-size: 22px; font-weight: 800; }
 .gain-big small { font-size: 12px; font-weight: 400; color: var(--muted); }

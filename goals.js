@@ -346,12 +346,33 @@ function viewMuscle(m) {
       <span class="small ${gainCls(x.pct)}" style="font-weight:600;margin-right:8px">${fmtSigned(x.pct, ' %')}</span><span class="chev">›</span></a>`).join('')}`;
 }
 
+// Ältestes Training → wie viele Wochen man zurückblättern kann
+function oldestWeekOffset() {
+  const ws = DB.get().workouts;
+  if (!ws.length) return 1;
+  const first = weekStart(new Date(Math.min(...ws.map((w) => new Date(w.startedAt)))));
+  return Math.max(1, Math.round((weekStart(new Date()) - first) / (7 * 86400000)));
+}
+
+function weekNavHtml(offset) {
+  const { start, end } = weekSummary(offset);
+  const last = new Date(end); last.setDate(last.getDate() - 1);
+  const d = (x) => fmtDay(x, { day: '2-digit', month: '2-digit' });
+  const label = offset === 0 ? 'Diese Woche' : offset === 1 ? 'Vorwoche' : `KW ${isoWeek(start)}`;
+  const max = oldestWeekOffset();
+  return `<div class="week-nav" data-off="${offset}">
+    <button data-bm="${offset + 1}" ${offset >= max ? 'disabled' : ''} aria-label="Woche zurück">‹</button>
+    <div class="grow"><strong>${label}</strong><div class="muted small">${d(start)}–${d(last)}</div></div>
+    <button data-bm="${offset - 1}" ${offset <= 0 ? 'disabled' : ''} aria-label="Woche vor">›</button>
+  </div>`;
+}
+
 function bodyMapHtml(offset = 0) {
   const load = muscleLoad(offset);
   const gains = muscleGains(Number(gainRange));
   return `<div class="section-title">Muskelkarte</div>
     <div class="card">
-      <div class="seg"><button data-bm="0" class="${offset === 0 ? 'on' : ''}">Diese Woche</button><button data-bm="1" class="${offset === 1 ? 'on' : ''}">Vorwoche</button></div>
+      ${weekNavHtml(offset)}
       <div class="body-wrap" id="body-wrap">${bodySvg(BODY_FRONT, BODY_FRONT_CENTER, load, 'Vorne')}${bodySvg(BODY_BACK, {}, load, 'Hinten')}</div>
       <div class="body-legend"><span style="background:#2a2f3a"></span>0 <span style="background:rgba(79,140,255,.35)"></span>wenig <span style="background:rgba(79,140,255,.65)"></span>mittel <span style="background:rgba(79,140,255,1)"></span>12+ Sätze</div>
       <div class="muted small" id="bm-info">Tippe auf einen Muskel für Sätze und Kraftzunahme. Hilfsmuskeln zählen halb.</div>
@@ -366,7 +387,7 @@ function bindBodyMap(selected = null) {
   const wrap = $('#body-wrap');
   if (!wrap) return;
   const card = wrap.closest('.card');
-  const offset = Number(card.querySelector('[data-bm].on').dataset.bm);
+  const offset = Number(card.querySelector('.week-nav').dataset.off);
   const rerender = (off) => {
     const tmp = document.createElement('div'); tmp.innerHTML = bodyMapHtml(off);
     card.replaceWith(tmp.querySelector('.card'));
