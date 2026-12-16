@@ -132,9 +132,10 @@ function viewHistory(id) {
         <span class="chev">›</span></a>`;
     }).join('')}
 
-    <div class="section-title">Fortschritt je Übung</div>
-    ${exIds.map((eid) => { const ex = DB.exercise(eid); const st = stagnation(eid); return `<a class="list-item" href="#/exercise/${eid}"><div class="grow">${esc(ex ? ex.name : 'Übung')}${st ? '<div class="small stag-txt">⚠️ seit 3 Einheiten kein Fortschritt</div>' : ''}</div><span class="chev">›</span></a>`; }).join('')}`;
+    ${foldHtml('ex', 'Fortschritt je Übung', exIds.map((eid) => { const ex = DB.exercise(eid); const st = stagnation(eid); return `<a class="list-item" href="#/exercise/${eid}"><div class="grow">${esc(ex ? ex.name : 'Übung')}${st ? '<div class="small stag-txt">⚠️ seit 3 Einheiten kein Fortschritt</div>' : ''}</div><span class="chev">›</span></a>`; }).join(''))}
+    ${foldHtml('mg', 'Fortschritt je Muskelgruppe', muscleListHtml())}`;
   $('#export-claude').onclick = exportForClaude;
+  bindFolds();
   bindBodyCard();
   bindMuscleCard();
   bindGoalsCard();
@@ -217,7 +218,7 @@ function viewExercise(id) {
       <div class="small">${p.en.sets.map((x) => `${fmtNum(x.weight)}×${x.reps}${x.rir != null ? ' @' + x.rir : ''}`).join(' · ')}</div></div>`).join('')}`;
 }
 
-function chartSvg(points) {
+function chartSvg(points, unit = ' kg') {
   if (points.length < 2) return '';
   const W = 320, H = 120, P = 14;
   const ys = points.map((p) => p.y);
@@ -226,8 +227,20 @@ function chartSvg(points) {
   return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Verlauf e1RM">
     <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${xy.map((p) => p.join(',')).join(' ')}"/>
     ${xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="var(--accent)"/>`).join('')}
-    <text x="${P}" y="12" text-anchor="start" fill="var(--muted)" font-size="11">${fmtNum(Math.round(hi))} kg</text>
-    <text x="${P}" y="${H - 1}" text-anchor="start" fill="var(--muted)" font-size="11">${fmtNum(Math.round(lo))} kg</text></svg>`;
+    <text x="${P}" y="12" text-anchor="start" fill="var(--muted)" font-size="11">${fmtNum(Math.round(hi))}${unit}</text>
+    <text x="${P}" y="${H - 1}" text-anchor="start" fill="var(--muted)" font-size="11">${fmtNum(Math.round(lo))}${unit}</text></svg>`;
+}
+
+// ---------- Einklappbare Abschnitte ----------
+const FOLD_KEY = 'fitnessapp.folds';
+const foldState = () => { try { return JSON.parse(localStorage.getItem(FOLD_KEY)) || {}; } catch { return {}; } };
+function foldHtml(key, title, body) {
+  return `<details class="fold" data-fold="${key}"${foldState()[key] ? ' open' : ''}><summary class="section-title">${title}</summary>${body}</details>`;
+}
+function bindFolds() {
+  document.querySelectorAll('details[data-fold]').forEach((d) => (d.ontoggle = () => {
+    const st = foldState(); st[d.dataset.fold] = d.open; localStorage.setItem(FOLD_KEY, JSON.stringify(st));
+  }));
 }
 
 // ---------- Export für Claude ----------

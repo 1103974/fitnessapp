@@ -232,6 +232,10 @@ button.set-no.drop { color: #ff9f43; }
 .body-legend span { display: inline-block; width: 14px; height: 10px; border-radius: 3px; }
 .body-svg path.sel { stroke: #fff; stroke-width: 2; }
 .seg-sm button { padding: 5px; font-size: 13px; }
+.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: '›'; margin-left: auto; font-size: 20px; transition: transform .2s; }
+.fold[open] > summary::after { transform: rotate(90deg); }
 .gain-head { font-weight: 700; margin: 14px 0 8px; }
 .gain-big { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 6px 0 4px; font-size: 22px; font-weight: 800; }
 .gain-big small { font-size: 12px; font-weight: 400; color: var(--muted); }

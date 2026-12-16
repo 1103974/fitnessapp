@@ -265,7 +265,7 @@ function muscleGains(days) {
     for (const [m, f] of exerciseMuscles(e)) {
       const a = acc[m] || (acc[m] = { w: 0, kg: 0, pct: 0, list: [] });
       a.w += f; a.kg += g.kg * f; a.pct += g.pct * f;
-      a.list.push({ name: e ? e.name : 'Übung', f, ...g });
+      a.list.push({ id, name: e ? e.name : 'Übung', f, ...g });
     }
   }
   const out = {};
@@ -300,6 +300,50 @@ function muscleInfoHtml(m, offset) {
   html += `<div class="gain-big"><span class="${gainCls(g.pct)}">${fmtSigned(g.pct, ' %')}</span><span class="${gainCls(g.kg)}">${fmtSigned(g.kg, ' kg')}</span><small>Kraftzunahme (e1RM, ${range})</small></div>`;
   html += g.list.map((x) => `<div class="small gain-ex">${esc(x.name)}${x.f < 1 ? ' <span class="muted">(Hilfsmuskel)</span>' : ''}: ${fmtNum(Math.round(x.start))} → ${fmtNum(Math.round(x.end))} kg <span class="delta ${gainCls(x.pct)}">${fmtSigned(x.pct, ' %')}</span></div>`).join('');
   return html;
+}
+
+// Liste „Fortschritt je Muskelgruppe“ (Gesamtzeitraum), sortiert nach Zuwachs
+function muscleListHtml() {
+  const gains = muscleGains(0);
+  const rows = Object.keys(MUSCLES).filter((m) => gains[m]).sort((a, b) => gains[b].pct - gains[a].pct);
+  if (!rows.length) return '<div class="muted small" style="padding:4px 2px 10px">Noch zu wenig Daten: Jede Übung braucht mindestens 2 Einheiten.</div>';
+  return rows.map((m) => { const g = gains[m]; return `<a class="list-item" href="#/muscle/${m}"><div class="grow">${esc(MUSCLES[m])}
+    <div class="small muted">${g.list.length} ${g.list.length === 1 ? 'Übung' : 'Übungen'}</div></div>
+    <span class="small num ${gainCls(g.pct)}" style="font-weight:600;margin-right:8px">${fmtSigned(g.pct, ' %')} · ${fmtSigned(g.kg, ' kg')}</span><span class="chev">›</span></a>`; }).join('');
+}
+
+// Detailseite eines Muskels: Kraftindex über die Zeit + beteiligte Übungen
+function viewMuscle(m) {
+  setHeader(MUSCLES[m] || 'Muskel', { back: '#/history' });
+  const g = muscleGains(0)[m];
+  if (!g) { view.innerHTML = '<div class="empty">Noch zu wenig Daten für diesen Muskel.</div>'; return; }
+  // Kraftindex: gewichteter Ø der e1RM-Änderung ggü. der ersten Einheit je Übung, zum Zeitpunkt jedes Trainings
+  const first = {}, last = {}, pts = [];
+  for (const w of [...DB.get().workouts].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))) {
+    let hit = false;
+    for (const en of w.entries) {
+      if (en.cardio || !en.sets.length) continue;
+      const f = (exerciseMuscles(DB.exercise(en.exerciseId)).find((x) => x[0] === m) || [])[1];
+      const best = entryStats(en).best;
+      if (!f || !best) continue;
+      if (!first[en.exerciseId]) first[en.exerciseId] = { best, f };
+      last[en.exerciseId] = best; hit = true;
+    }
+    if (!hit) continue;
+    let sw = 0, sp = 0;
+    for (const [id, fi] of Object.entries(first)) { sw += fi.f; sp += fi.f * (last[id] / fi.best - 1) * 100; }
+    pts.push({ x: w.startedAt, y: sp / sw });
+  }
+  view.innerHTML = `<div class="card"><div class="stats">
+      <div><strong class="${gainCls(g.pct)}">${fmtSigned(g.pct, ' %')}</strong><span>Kraftzunahme</span></div>
+      <div><strong class="${gainCls(g.kg)}">${fmtSigned(g.kg, ' kg')}</strong><span>Ø e1RM</span></div>
+      <div><strong>${g.list.length}</strong><span>Übungen</span></div>
+    </div>${chartSvg(pts, ' %')}
+    <div class="muted small">Kraftindex: Ø e1RM-Änderung der Übungen seit ihrer ersten Einheit (Hilfsmuskel zählt halb)</div></div>
+    <div class="section-title">Übungen</div>
+    ${g.list.map((x) => `<a class="list-item" href="#/exercise/${x.id}"><div class="grow">${esc(x.name)}${x.f < 1 ? ' <span class="muted small">(Hilfsmuskel)</span>' : ''}
+      <div class="small muted">${fmtNum(Math.round(x.start))} → ${fmtNum(Math.round(x.end))} kg e1RM · ${x.n} Einheiten</div></div>
+      <span class="small ${gainCls(x.pct)}" style="font-weight:600;margin-right:8px">${fmtSigned(x.pct, ' %')}</span><span class="chev">›</span></a>`).join('')}`;
 }
 
 function bodyMapHtml(offset = 0) {
