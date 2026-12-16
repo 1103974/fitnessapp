@@ -230,7 +230,7 @@ function bodySvg(map, center, load, title) {
 // ---------- Kraftzunahme je Muskel ----------
 // Je Übung: bestes e1RM der ersten Einheit im Zeitraum vs. letzte Einheit.
 // Je Muskel: gewichteter Mittelwert über alle Übungen, die ihn treffen (Hauptmuskel 1, Hilfsmuskel 0,5).
-const GAIN_RANGES = [['28', '4 Wo'], ['84', '12 Wo'], ['0', 'Gesamt']];
+const GAIN_RANGES = [['14', '2 Wo'], ['28', '4 Wo'], ['84', '12 Wo'], ['0', 'Gesamt']];
 let gainRange = '0';
 
 function exerciseGains(days) {
