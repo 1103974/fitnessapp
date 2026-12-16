@@ -439,8 +439,8 @@ function route() {
   view.ontouchstart = view.ontouchend = null;
   resetTop();
   document.querySelectorAll('.tabbar a').forEach((a) =>
-    a.classList.toggle('active', a.dataset.tab === ({ plan: 'plans', exercise: 'history' }[page] || page)));
-  ({ plans: viewPlans, plan: () => viewPlan(id), workout: viewWorkout, history: () => viewHistory(id), exercise: () => viewExercise(id), settings: viewSettings }[page] || viewPlans)();
+    a.classList.toggle('active', a.dataset.tab === ({ plan: 'plans', exercise: 'history', muscle: 'history' }[page] || page)));
+  ({ plans: viewPlans, plan: () => viewPlan(id), workout: viewWorkout, history: () => viewHistory(id), exercise: () => viewExercise(id), muscle: () => viewMuscle(id), settings: viewSettings }[page] || viewPlans)();
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);

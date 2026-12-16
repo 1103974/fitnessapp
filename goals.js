@@ -227,32 +227,162 @@ function bodySvg(map, center, load, title) {
     <text x="100" y="349" text-anchor="middle" fill="#9aa0ab" font-size="10">${title}</text></svg>`;
 }
 
+// ---------- Kraftzunahme je Muskel ----------
+// Je Übung: bestes e1RM der ersten Einheit im Zeitraum vs. letzte Einheit.
+// Je Muskel: gewichteter Mittelwert über alle Übungen, die ihn treffen (Hauptmuskel 1, Hilfsmuskel 0,5).
+const GAIN_RANGES = [['28', '4 Wo'], ['84', '12 Wo'], ['0', 'Gesamt']];
+let gainRange = '0';
+
+function exerciseGains(days) {
+  const from = days ? new Date(Date.now() - days * 86400000).toISOString() : '';
+  const per = {};
+  for (const w of [...DB.get().workouts].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))) {
+    if (w.startedAt < from) continue;
+    for (const en of w.entries) {
+      if (en.cardio || !en.sets.length) continue;
+      const best = entryStats(en).best;
+      if (!best) continue;
+      const p = per[en.exerciseId] || (per[en.exerciseId] = { first: null, last: null, n: 0 });
+      if (p.last && p.last.at === w.startedAt) { p.last.best = Math.max(p.last.best, best); continue; }
+      if (!p.first) p.first = { at: w.startedAt, best };
+      p.last = { at: w.startedAt, best };
+      p.n++;
+    }
+  }
+  const out = {};
+  for (const [id, p] of Object.entries(per)) {
+    if (p.n < 2) continue;
+    out[id] = { start: p.first.best, end: p.last.best, kg: p.last.best - p.first.best, pct: (p.last.best / p.first.best - 1) * 100, n: p.n };
+  }
+  return out;
+}
+
+function muscleGains(days) {
+  const ex = exerciseGains(days);
+  const acc = {};
+  for (const [id, g] of Object.entries(ex)) {
+    const e = DB.exercise(id);
+    for (const [m, f] of exerciseMuscles(e)) {
+      const a = acc[m] || (acc[m] = { w: 0, kg: 0, pct: 0, list: [] });
+      a.w += f; a.kg += g.kg * f; a.pct += g.pct * f;
+      a.list.push({ id, name: e ? e.name : 'Übung', f, ...g });
+    }
+  }
+  const out = {};
+  for (const [m, a] of Object.entries(acc)) {
+    out[m] = { kg: a.kg / a.w, pct: a.pct / a.w, list: a.list.sort((x, y) => y.f - x.f || y.pct - x.pct) };
+  }
+  return out;
+}
+
+const fmtSigned = (n, unit) => `${n > 0.05 ? '+' : n < -0.05 ? '−' : '±'}${fmtNum(Math.abs(Math.round(n * 10) / 10))}${unit}`;
+const gainCls = (n) => (n > 0.05 ? 'up' : n < -0.05 ? 'down' : '');
+
+function gainTableHtml(gains) {
+  const rows = Object.entries(gains).sort((a, b) => b[1].pct - a[1].pct);
+  if (!rows.length) return '<div class="muted small">Noch zu wenig Daten: Jede Übung braucht mindestens 2 Einheiten im Zeitraum.</div>';
+  const top = rows.slice(0, 3);
+  const flop = rows.slice(Math.max(3, rows.length - 3)).reverse();
+  const tr = ([m, g], i) => `<tr data-gm="${m}"><td>${i + 1}.</td><td>${esc(MUSCLES[m])}</td>
+    <td class="num ${gainCls(g.pct)}">${fmtSigned(g.pct, ' %')}</td><td class="num ${gainCls(g.kg)}">${fmtSigned(g.kg, ' kg')}</td></tr>`;
+  return `<table class="gain-table">
+    <tr><th colspan="4">🏆 Top 3 · höchster Zuwachs</th></tr>${top.map(tr).join('')}
+    ${flop.length ? `<tr><th colspan="4">🐢 Flop 3 · geringster Zuwachs</th></tr>${flop.map(tr).join('')}` : ''}
+  </table>`;
+}
+
+function muscleInfoHtml(m, offset) {
+  const load = muscleLoad(offset)[m] || 0;
+  const g = muscleGains(Number(gainRange))[m];
+  const range = GAIN_RANGES.find((r) => r[0] === gainRange)[1];
+  let html = `<strong>${esc(MUSCLES[m])}</strong>: ${fmtNum(Math.round(load * 10) / 10)} effektive Sätze`;
+  if (!g) return html + `<div class="small" style="margin-top:4px">Kraftzunahme (${range}): noch keine Übung mit 2 Einheiten.</div>`;
+  html += `<div class="gain-big"><span class="${gainCls(g.pct)}">${fmtSigned(g.pct, ' %')}</span><span class="${gainCls(g.kg)}">${fmtSigned(g.kg, ' kg')}</span><small>Kraftzunahme (e1RM, ${range})</small></div>`;
+  html += g.list.map((x) => `<div class="small gain-ex">${esc(x.name)}${x.f < 1 ? ' <span class="muted">(Hilfsmuskel)</span>' : ''}: ${fmtNum(Math.round(x.start))} → ${fmtNum(Math.round(x.end))} kg <span class="delta ${gainCls(x.pct)}">${fmtSigned(x.pct, ' %')}</span></div>`).join('');
+  return html;
+}
+
+// Liste „Fortschritt je Muskelgruppe“ (Gesamtzeitraum), sortiert nach Zuwachs
+function muscleListHtml() {
+  const gains = muscleGains(0);
+  const rows = Object.keys(MUSCLES).filter((m) => gains[m]).sort((a, b) => gains[b].pct - gains[a].pct);
+  if (!rows.length) return '<div class="muted small" style="padding:4px 2px 10px">Noch zu wenig Daten: Jede Übung braucht mindestens 2 Einheiten.</div>';
+  return rows.map((m) => { const g = gains[m]; return `<a class="list-item" href="#/muscle/${m}"><div class="grow">${esc(MUSCLES[m])}
+    <div class="small muted">${g.list.length} ${g.list.length === 1 ? 'Übung' : 'Übungen'}</div></div>
+    <span class="small num ${gainCls(g.pct)}" style="font-weight:600;margin-right:8px">${fmtSigned(g.pct, ' %')} · ${fmtSigned(g.kg, ' kg')}</span><span class="chev">›</span></a>`; }).join('');
+}
+
+// Detailseite eines Muskels: Kraftindex über die Zeit + beteiligte Übungen
+function viewMuscle(m) {
+  setHeader(MUSCLES[m] || 'Muskel', { back: '#/history' });
+  const g = muscleGains(0)[m];
+  if (!g) { view.innerHTML = '<div class="empty">Noch zu wenig Daten für diesen Muskel.</div>'; return; }
+  // Kraftindex: gewichteter Ø der e1RM-Änderung ggü. der ersten Einheit je Übung, zum Zeitpunkt jedes Trainings
+  const first = {}, last = {}, pts = [];
+  for (const w of [...DB.get().workouts].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))) {
+    let hit = false;
+    for (const en of w.entries) {
+      if (en.cardio || !en.sets.length) continue;
+      const f = (exerciseMuscles(DB.exercise(en.exerciseId)).find((x) => x[0] === m) || [])[1];
+      const best = entryStats(en).best;
+      if (!f || !best) continue;
+      if (!first[en.exerciseId]) first[en.exerciseId] = { best, f };
+      last[en.exerciseId] = best; hit = true;
+    }
+    if (!hit) continue;
+    let sw = 0, sp = 0;
+    for (const [id, fi] of Object.entries(first)) { sw += fi.f; sp += fi.f * (last[id] / fi.best - 1) * 100; }
+    pts.push({ x: w.startedAt, y: sp / sw });
+  }
+  view.innerHTML = `<div class="card"><div class="stats">
+      <div><strong class="${gainCls(g.pct)}">${fmtSigned(g.pct, ' %')}</strong><span>Kraftzunahme</span></div>
+      <div><strong class="${gainCls(g.kg)}">${fmtSigned(g.kg, ' kg')}</strong><span>Ø e1RM</span></div>
+      <div><strong>${g.list.length}</strong><span>Übungen</span></div>
+    </div>${chartSvg(pts, ' %')}
+    <div class="muted small">Kraftindex: Ø e1RM-Änderung der Übungen seit ihrer ersten Einheit (Hilfsmuskel zählt halb)</div></div>
+    <div class="section-title">Übungen</div>
+    ${g.list.map((x) => `<a class="list-item" href="#/exercise/${x.id}"><div class="grow">${esc(x.name)}${x.f < 1 ? ' <span class="muted small">(Hilfsmuskel)</span>' : ''}
+      <div class="small muted">${fmtNum(Math.round(x.start))} → ${fmtNum(Math.round(x.end))} kg e1RM · ${x.n} Einheiten</div></div>
+      <span class="small ${gainCls(x.pct)}" style="font-weight:600;margin-right:8px">${fmtSigned(x.pct, ' %')}</span><span class="chev">›</span></a>`).join('')}`;
+}
+
 function bodyMapHtml(offset = 0) {
   const load = muscleLoad(offset);
+  const gains = muscleGains(Number(gainRange));
   return `<div class="section-title">Muskelkarte</div>
     <div class="card">
       <div class="seg"><button data-bm="0" class="${offset === 0 ? 'on' : ''}">Diese Woche</button><button data-bm="1" class="${offset === 1 ? 'on' : ''}">Vorwoche</button></div>
       <div class="body-wrap" id="body-wrap">${bodySvg(BODY_FRONT, BODY_FRONT_CENTER, load, 'Vorne')}${bodySvg(BODY_BACK, {}, load, 'Hinten')}</div>
       <div class="body-legend"><span style="background:#2a2f3a"></span>0 <span style="background:rgba(79,140,255,.35)"></span>wenig <span style="background:rgba(79,140,255,.65)"></span>mittel <span style="background:rgba(79,140,255,1)"></span>12+ Sätze</div>
-      <div class="muted small" id="bm-info">Tippe auf einen Muskel. Hilfsmuskeln zählen mit halbem Satz.</div>
+      <div class="muted small" id="bm-info">Tippe auf einen Muskel für Sätze und Kraftzunahme. Hilfsmuskeln zählen halb.</div>
+      <div class="gain-head">Kraftzunahme je Muskel</div>
+      <div class="seg seg-sm">${GAIN_RANGES.map(([v, l]) => `<button data-gr="${v}" class="${gainRange === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${gainTableHtml(gains)}
+      <div class="muted small" style="margin-top:6px">Vergleich: bestes e1RM der ersten mit der letzten Einheit je Übung im Zeitraum, gemittelt über die Übungen des Muskels.</div>
     </div>`;
 }
 
-function bindBodyMap() {
+function bindBodyMap(selected = null) {
   const wrap = $('#body-wrap');
   if (!wrap) return;
   const card = wrap.closest('.card');
-  let offset = Number(card.querySelector('.seg .on').dataset.bm);
-  card.querySelectorAll('[data-bm]').forEach((b) => (b.onclick = () => {
-    const html = bodyMapHtml(Number(b.dataset.bm));
-    const tmp = document.createElement('div'); tmp.innerHTML = html;
+  const offset = Number(card.querySelector('[data-bm].on').dataset.bm);
+  const rerender = (off) => {
+    const tmp = document.createElement('div'); tmp.innerHTML = bodyMapHtml(off);
     card.replaceWith(tmp.querySelector('.card'));
-    bindBodyMap();
-  }));
+    bindBodyMap(selected);
+  };
+  const show = (m) => {
+    selected = m;
+    $('#bm-info').innerHTML = muscleInfoHtml(m, offset);
+    card.querySelectorAll('[data-m]').forEach((p) => p.classList.toggle('sel', p.dataset.m === m));
+  };
+  card.querySelectorAll('[data-bm]').forEach((b) => (b.onclick = () => rerender(Number(b.dataset.bm))));
+  card.querySelectorAll('[data-gr]').forEach((b) => (b.onclick = () => { gainRange = b.dataset.gr; rerender(offset); }));
+  card.querySelectorAll('[data-gm]').forEach((r) => (r.onclick = () => { show(r.dataset.gm); wrap.scrollIntoView({ behavior: 'smooth', block: 'center' }); }));
   wrap.onclick = (e) => {
     const m = e.target.dataset && e.target.dataset.m;
-    if (!m) return;
-    const load = muscleLoad(offset);
-    $('#bm-info').innerHTML = `<strong>${esc(MUSCLES[m])}</strong>: ${fmtNum(Math.round((load[m] || 0) * 10) / 10)} effektive Sätze`;
+    if (m) show(m);
   };
+  if (selected) show(selected);
 }
