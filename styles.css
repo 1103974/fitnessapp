@@ -326,3 +326,4 @@ button:active { transform: scale(.95); }
 .setup-steps a { color: var(--accent); }
 .snap-row { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; margin-bottom: 6px; font-size: 14px; }
 .snap-row small { font-size: 12px; }
+.fs-btn + .fs-btn { margin-top: 10px; }

@@ -159,9 +159,9 @@ function viewWorkoutSummary(id) {
     <div class="muted small" style="margin-top:6px">${new Date(w.startedAt).toLocaleString('de-DE', { dateStyle: 'full', timeStyle: 'short' })}${w.recovery ? ' · WHOOP ' + RECOVERY[w.recovery].label + (w.recoveryPct != null ? ' ' + w.recoveryPct + ' %' : '') : ''}</div>
     ${w.notes ? `<p class="small">${esc(w.notes)}</p>` : ''}</div>
 
-    ${daysSinceBackup() >= 7 ? `<div class="card backup-card"><div>💾 <strong>Backup fällig</strong></div>
-      <div class="small">${Backup.error() ? `Automatische Sicherung: ${esc(Backup.error())} ` : ''}${daysSinceBackup() === Infinity ? 'Du hast noch nie ein Backup gespeichert.' : `Letztes Backup vor ${Math.floor(daysSinceBackup())} Tagen.`} Deine Daten liegen nur auf diesem iPhone.${Backup.cfg() ? '' : ' Tipp: Unter Mehr → Automatische Sicherung einrichten, dann passiert das von selbst.'}</div>
-      <button class="btn-block btn-primary" id="backup-now">Backup jetzt in Dateien sichern</button></div>` : ''}
+    ${needsBackup(w) || daysSinceBackup() >= 7 ? `<div class="card backup-card" id="backup-card"><div>☁︎ <strong>${needsBackup(w) ? 'Dieses Training ist noch nicht gesichert' : 'Backup fällig'}</strong></div>
+      <div class="small">${Backup.error() ? `Automatische Sicherung: ${esc(Backup.error())} ` : ''}${daysSinceBackup() === Infinity ? 'Du hast noch nie ein Backup gespeichert.' : `Letztes Backup vor ${daysSinceBackup() < 1 ? 'weniger als einem Tag' : Math.floor(daysSinceBackup()) + ' Tagen'}.`} Ein Tipp, dann im Teilen-Menü „In Dateien sichern“ → iCloud Drive.</div>
+      <button class="btn-block btn-primary" id="backup-now">☁︎ In iCloud sichern</button></div>` : ''}
 
     ${goalsHitIn(w).map((g) => `<div class="card goal-hit-card">🎯🎉 <strong>Kraftziel erreicht:</strong> ${esc(DB.exercise(g.exerciseId)?.name || '')} ${esc(goalLabel(g))}</div>`).join('')}
     <div class="card highlight">
@@ -191,6 +191,14 @@ function viewWorkoutSummary(id) {
   $('#edit-w').onclick = () => viewEditWorkout(w.id);
   const bn = $('#backup-now');
   if (bn) bn.onclick = async () => { if (await doBackup()) viewWorkoutSummary(id); };
+}
+
+// Letztes Training seit dem letzten Backup noch nicht gesichert?
+function needsBackup(w) {
+  const ws = DB.get().workouts;
+  if (!w || ws[ws.length - 1] !== w) return false;
+  const lb = DB.get().settings.lastBackup;
+  return !lb || new Date(lb) < new Date(w.finishedAt || w.startedAt);
 }
 
 // ---------- Übungsverlauf mit kleinem Diagramm ----------
@@ -646,7 +654,8 @@ function showFinishScreen(w) {
       </div>
       ${prev != null ? `<div class="fs-delta">${st.volume >= prev ? '▲' : '▼'} ${fmtKg(Math.abs(st.volume - prev))} kg Volumen im Vergleich zum letzten ${esc(w.dayName)}</div>` : ''}
       ${highlight ? `<div class="fs-highlight">${esc(highlight)}</div>` : ''}
-      <button class="btn-primary fs-btn">Zur Auswertung</button>
+      ${needsBackup(w) ? '<button class="btn-primary fs-btn fs-backup">☁︎ In iCloud sichern</button><button class="btn fs-btn fs-close">Zur Auswertung</button>'
+        : '<button class="btn-primary fs-btn fs-close">Zur Auswertung</button>'}
     </div>`;
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
@@ -662,7 +671,15 @@ function showFinishScreen(w) {
   confetti(el.querySelector('#confetti'));
   if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
   const close = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 250); };
-  el.querySelector('.fs-btn').onclick = close;
+  el.querySelector('.fs-close').onclick = close;
+  const bk = el.querySelector('.fs-backup');
+  if (bk) bk.onclick = async () => {
+    if (!(await doBackup())) return;
+    bk.textContent = '✓ In iCloud gesichert';
+    bk.disabled = true;
+    const card = document.getElementById('backup-card'); if (card) card.remove();
+    setTimeout(close, 700);
+  };
 }
 
 function confetti(cv) {
