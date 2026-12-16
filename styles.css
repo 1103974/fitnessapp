@@ -79,6 +79,12 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px
 .ex-row .grow { flex: 1; min-width: 0; }
 .ex-row .tools { display: flex; gap: 4px; }
 .ex-row .tools button { padding: 6px 9px; font-size: 14px; background: #2d323e; }
+/* Plan-Update-Vorschau */
+.ex-row.pu-add { box-shadow: inset 3px 0 0 #3ccf7a; }
+.ex-row.pu-remove { box-shadow: inset 3px 0 0 var(--danger); opacity: .8; }
+.ex-row.pu-remove strong { text-decoration: line-through; }
+.ex-row.pu-replace { box-shadow: inset 3px 0 0 var(--accent); }
+.pu-tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #2d323e; color: var(--muted); margin-left: 4px; vertical-align: 1px; }
 
 dialog {
   border: 0; border-radius: 18px 18px 0 0; padding: 0; margin: auto auto 0;
