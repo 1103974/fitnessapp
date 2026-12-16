@@ -364,12 +364,12 @@ const fmtStamp = (iso) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'me
 function cloudCardHtml() {
   const c = Backup.cfg();
   if (!c) return `<div class="card cloud-card">
-      <p class="small"><strong>☁︎ Automatische Sicherung</strong></p>
-      <p class="muted small">Sichert nach jedem Training von selbst in ein privates GitHub-Repo, ohne Tippen. Ältere Stände bleiben dort abrufbar. Ohne Netz wird es nachgeholt.</p>
-      <button class="btn-block btn-primary" id="cloud-setup">Einrichten</button>
+      <p class="small"><strong>Optional: automatisch über GitHub</strong></p>
+      <p class="muted small">Sichert nach jedem Training ohne Tippen in ein privates GitHub-Repo. Braucht ein Repo und einen Token.</p>
+      <button class="btn-block" id="cloud-setup">Einrichten</button>
     </div>`;
   return `<div class="card cloud-card">
-      <p class="small"><strong>☁︎ Automatische Sicherung</strong> · ${esc(c.repo)}</p>
+      <p class="small"><strong>Automatisch über GitHub</strong> · ${esc(c.repo)}</p>
       ${c.lastError ? `<p class="small cloud-err">⚠︎ ${esc(c.lastError)}</p>` : ''}
       <p class="small">Zuletzt gesichert: <strong>${c.lastSync ? fmtStamp(c.lastSync) : 'noch nie'}</strong></p>
       <div class="row"><button id="cloud-now">Jetzt sichern</button><button id="cloud-restore">Wiederherstellen</button></div>
@@ -459,19 +459,20 @@ function viewSettings() {
   const custom = s.exercises.filter((e) => e.custom);
   view.innerHTML = `
     <div class="section-title">Datensicherung</div>
-    ${cloudCardHtml()}
+    <div class="card">
+      <p class="small"><strong>☁︎ iCloud-Backup</strong></p>
+      <p class="muted small">Ein Tipp, dann im Teilen-Menü „In Dateien sichern“ → iCloud Drive wählen. Nach jedem Training bietet die App das direkt an.</p>
+      <p class="small">Letztes Backup: <strong>${s.settings.lastBackup ? fmtStamp(s.settings.lastBackup) : 'noch nie'}</strong></p>
+      <button class="btn-block btn-primary" id="export">☁︎ In iCloud sichern</button>
+      <button class="btn-block" id="import">Backup aus Dateien laden</button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden>
+    </div>
     <div class="card">
       <p class="small"><strong>Wiederherstellungspunkte auf diesem iPhone</strong></p>
       <p class="muted small">Automatisch nach jedem Training, vor Import und Plan-Update und einmal am Tag. Die letzten 15 bleiben.</p>
       <div id="snap-list" class="small muted">…</div>
     </div>
-    <div class="card">
-      <p class="small"><strong>Backup als Datei</strong></p>
-      <p class="small">Letztes Backup: <strong>${s.settings.lastBackup ? fmtStamp(s.settings.lastBackup) : 'noch nie'}</strong></p>
-      <button class="btn-block" id="export">Backup exportieren</button>
-      <button class="btn-block" id="import">Backup importieren</button>
-      <input type="file" id="import-file" accept="application/json,.json" hidden>
-    </div>
+    ${cloudCardHtml()}
     <div class="section-title">Trainingsplan</div>
     <div class="card">
       <p class="muted small">Neue Sätze, Wdh. und Gewichte aus dem Projekt „Trainingsplan“ übernehmen. Der Verlauf bleibt erhalten.</p>
