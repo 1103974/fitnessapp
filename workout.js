@@ -308,15 +308,17 @@ function splitName(name, kind) {
   return { title, sub };
 }
 
-// Voraussichtliches Ende: offene Sätze × (45 s Satz + Pause), Cardio nach Planminuten
+// Voraussichtliches Ende: offene Sätze × (45 s Satz + Pause), Cardio nach Planminuten,
+// plus fester Wechsel zwischen zwei offenen Übungen
+const SWITCH_SEC = 120;
 function workoutEta(a) {
-  let sec = 0, lastRest = 0;
+  let sec = 0, lastRest = 0, openEntries = 0;
   a.entries.forEach((x) => {
-    if (x.cardio) { if (!x.cardio.done) sec += (parseInt(String((x.target && x.target.reps) || '').match(/\d+/)?.[0], 10) || 20) * 60; return; }
+    if (x.cardio) { if (!x.cardio.done) { openEntries++; sec += (parseInt(String((x.target && x.target.reps) || '').match(/\d+/)?.[0], 10) || 20) * 60; } return; }
     const open = x.sets.filter((y) => !y.done).length;
-    if (open) { lastRest = restOf(x); sec += open * (45 + lastRest); }
+    if (open) { openEntries++; lastRest = restOf(x); sec += open * (45 + lastRest); }
   });
-  sec = Math.max(0, sec - lastRest);
+  sec = Math.max(0, sec - lastRest) + Math.max(0, openEntries - 1) * SWITCH_SEC;
   if (Rest.running()) sec += Rest.left();
   if (!sec) return '';
   return 'fertig ca. ' + new Date(Date.now() + sec * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
