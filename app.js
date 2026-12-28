@@ -141,7 +141,7 @@ function editItemSheet(it, isNew = false) {
       <div><label>Wiederholungen</label><input name="reps" inputmode="numeric" value="${esc(it.reps)}" placeholder="z. B. 8-12" required></div>
     </div>
     <div class="row">
-      <div><label>Startgewicht (kg)</label><input name="weight" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(it.weight)}"></div>
+      <div><label>Gewicht (kg)</label><input name="weight" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(it.weight)}"></div>
       <div><label>Pause (Sek.)</label><input name="rest" type="number" inputmode="numeric" step="15" min="0" value="${esc(it.rest)}"></div>
     </div>
     <label>Notiz im Plan</label><input name="note" value="${esc(it.note)}" placeholder="z. B. Ziel 9 Wdh">

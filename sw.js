@@ -3,7 +3,7 @@
 // Neue Versionen erscheinen dadurch beim nächsten Öffnen der App.
 // Alle Apps unter 1103974.github.io teilen sich den Cache-Speicher. Deshalb trägt der Name das Präfix
 // der App, und es werden nur eigene Caches angefasst.
-const VERSION = 'v34';
+const VERSION = 'v35';
 const PREFIX = 'fitnessapp-';
 const CACHE = PREFIX + VERSION;
 const SCOPE = self.registration.scope; // https://…/fitnessapp/

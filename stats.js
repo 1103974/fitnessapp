@@ -215,7 +215,7 @@ function viewExercise(id) {
   const best = Math.max(...pts.map((p) => p.st.best));
   const maxW = Math.max(...pts.map((p) => p.st.maxW));
   const stg = stagnation(id);
-  view.innerHTML = `${stg ? stagnationHtml(stg, false) : ''}
+  view.innerHTML = `${stg ? stagnationHtml(stg) : ''}
     <div class="card"><div class="stats">
       <div><strong>${fmtNum(maxW)}</strong><span>max. kg</span></div>
       <div><strong>${fmtNum(Math.round(best * 10) / 10)}</strong><span>bestes e1RM</span></div>
@@ -500,7 +500,7 @@ function viewEditWorkout(id) {
       if (!xid) return;
       const ex = DB.exercise(xid);
       const cardio = isCardio(ex, {});
-      w.entries.push({ id: DB.uid(), exerciseId: xid, name: ex.name, target: {}, suggestion: null,
+      w.entries.push({ id: DB.uid(), exerciseId: xid, name: ex.name, target: {},
         cardio: cardio ? { device: '', minutes: null, hr: null, done: true } : null,
         sets: cardio ? [] : [{ weight: null, reps: null, rir: null, done: true }] });
     }
@@ -525,10 +525,9 @@ function stagnation(exerciseId, beforeIso = null) {
   return { since: last3[0].at, best: Math.max(before.best, top), count: 3 };
 }
 
-function stagnationHtml(st, withButton) {
+function stagnationHtml(st) {
   return `<div class="stag-box">⚠️ <strong>Seit ${st.count} Einheiten kein Fortschritt</strong> (e1RM ~${fmtNum(Math.round(st.best))} kg).
-    <div class="small">Optionen: eine Einheit Deload mit −10 %, die Übung tauschen oder einen anderen Wdh-Bereich probieren. Prüfe auch Schlaf und WHOOP.</div>
-    ${withButton ? '<div class="row" style="margin-top:8px"><button class="btn-small" data-act="deload">Heute Deload (−10 %)</button><button class="btn-small" data-act="swap">Übung tauschen</button></div>' : ''}</div>`;
+    <div class="small">Optionen: eine Einheit Deload mit −10 %, die Übung tauschen oder einen anderen Wdh-Bereich probieren. Prüfe auch Schlaf und WHOOP.</div></div>`;
 }
 
 // ---------- Sätze pro Muskelgruppe ----------
