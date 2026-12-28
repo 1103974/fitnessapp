@@ -3,9 +3,9 @@
 // damit nichts verloren geht, wenn die App im Studio geschlossen wird.
 
 const RECOVERY = {
-  green: { label: 'Grün', range: '67–100 %', hint: 'Steigern, wenn die Doppelprogression es hergibt.' },
-  yellow: { label: 'Gelb', range: '34–66 %', hint: 'Gewichte halten.' },
-  red: { label: 'Rot', range: '0–33 %', hint: 'Sätze um ein Drittel kürzen.' },
+  green: { label: 'Grün', range: '67–100 %' },
+  yellow: { label: 'Gelb', range: '34–66 %' },
+  red: { label: 'Rot', range: '0–33 %' },
 };
 
 const parseNum = (v) => {
@@ -15,46 +15,12 @@ const parseNum = (v) => {
 };
 const fmtNum = (n) => (n == null || n === '' ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
 
-function repRange(reps) {
-  const m = String(reps).match(/(\d+)\s*[-–]\s*(\d+)/);
-  if (m) return [Number(m[1]), Number(m[2])];
-  const one = String(reps).match(/\d+/);
-  return one ? [Number(one[0]), Number(one[0])] : [8, 12];
-}
-
 function isCardio(ex, item) {
   return (ex && ex.group === 'Cardio') || /min/i.test(String(item && item.reps));
 }
 
-// Gewichtssprung für die Doppelprogression
-function weightStep(name, weight) {
-  if (/\bKH\b|Kurzhantel/i.test(name)) return 2;
-  return weight >= 100 ? 5 : 2.5;
-}
-
 // ---------- Verfügbare Gewichte je Übung (Gerät, Hanteln, Steckgewichte) ----------
 // ex.equip = { min, max, step } oder { list: [..] } für unregelmäßige Stufen
-function weightOptions(ex) {
-  const e = ex && ex.equip;
-  if (!e) return null;
-  if (e.list && e.list.length) return [...e.list].sort((a, b) => a - b);
-  if (e.min == null || e.max == null || !e.step) return null;
-  const out = [];
-  for (let w = e.min; w <= e.max + 1e-9 && out.length < 1000; w = Math.round((w + e.step) * 1000) / 1000) out.push(w);
-  return out;
-}
-// Nächstes verfügbares Gewicht über w; null = Maximum erreicht
-function nextWeight(ex, w) {
-  const o = weightOptions(ex);
-  if (!o) return w + weightStep(ex ? ex.name : '', w);
-  const n = o.find((x) => x > w + 1e-9);
-  return n == null ? null : n;
-}
-function snapWeight(ex, w) {
-  const o = weightOptions(ex);
-  if (!o || w == null) return w;
-  return o.reduce((b, x) => (Math.abs(x - w) < Math.abs(b - w) ? x : b), o[0]);
-}
 function equipText(ex) {
   const e = ex && ex.equip;
   if (!e) return '';
@@ -72,7 +38,7 @@ function equipFieldsHtml(ex) {
     </div>
     <label>Oder unregelmäßige Stufen als Liste</label>
     <input name="eqList" value="${e.list ? e.list.map(fmtNum).join('; ') : ''}" placeholder="z. B. 5; 7,5; 10; 12,5; 15; 20">
-    <p class="muted small">Gilt für diese Übung in allen Plänen. Vorschläge werden auf diese Gewichte gerundet, und am Maximum schlägt die App mehr Wiederholungen vor.</p>`;
+    <p class="muted small">Gilt für diese Übung in allen Plänen. Nur zur Info, die Planwerte bleiben unverändert.</p>`;
 }
 // Liest die Felder aus einem Formular-Ergebnis; gibt eine Fehlermeldung zurück oder ''
 function saveEquip(ex, r) {
@@ -106,40 +72,20 @@ function lastEntry(exerciseId) {
   return null;
 }
 
-// Vorschlag nach Doppelprogression + WHOOP-Ampel
-function suggest(item, ex, recovery) {
-  const [lo, hi] = repRange(item.reps);
-  const last = lastEntry(item.exerciseId);
-  let weight = parseNum(item.weight);
-  let reps = lo;
-  let reason = last ? '' : 'Startwert aus dem Plan';
-  const goal = String(item.note || '').match(/Ziel\s+(\d+)\s*Wdh/);
-  if (goal) reps = Math.min(hi, Math.max(lo, Number(goal[1])));
-  const done = last ? last.entry.sets.filter((s) => s.done && s.reps != null && !s.drop) : [];
-  if (last && done.length) {
-    const lastW = Math.max(...done.map((s) => s.weight ?? 0));
-    weight = lastW || weight;
-    const allTop = done.length >= (item.sets || 1) && done.every((s) => s.reps >= hi);
-    if (allTop && recovery !== 'yellow' && recovery !== 'red') {
-      const nw = nextWeight(ex, weight);
-      if (nw == null) {
-        reps = Math.max(...done.map((s) => s.reps)) + 1;
-        reason = `Gerätemaximum (${fmtNum(weight)} kg) → über Wdh steigern`;
-      } else {
-        reason = `Alle Sätze am oberen Ende (${hi}) → +${fmtNum(Math.round((nw - weight) * 100) / 100)} kg`;
-        weight = nw;
-        reps = lo;
-      }
-    } else {
-      const best = Math.min(hi, Math.max(...done.map((s) => s.reps)) + (allTop ? 0 : 1));
-      reps = Math.max(lo, best);
-      reason = allTop ? 'Ampel gelb/rot → Gewicht halten' : 'Gleiches Gewicht, 1 Wdh mehr anpeilen';
-    }
-  }
-  if (weight != null) weight = snapWeight(ex, weight);
-  let sets = item.sets || 1;
-  if (recovery === 'red') sets = Math.max(1, Math.round(sets * 2 / 3));
-  return { weight, reps, sets, reason };
+// Vorgaben aus dem Plan, unverändert und ohne eigene Berechnung.
+// reps = Zielwert aus der Plan-Notiz („Ziel 9 Wdh“ oder „Ziel 97,5–100 kg × 8“), sonst das untere Ende des Bereichs.
+function planValues(target) {
+  const t = target || {};
+  const note = String(t.note || '');
+  const m = note.match(/Ziel\s+(\d+)\s*Wdh/) || note.match(/Ziel\s+[\d.,–-]+\s*kg\s*[×x]\s*(\d+)/)
+    || String(t.reps ?? '').match(/(\d+)/);
+  return { weight: parseNum(t.weight), reps: m ? Number(m[1]) : null };
+}
+function planText(target) {
+  const t = target || {};
+  if (!t.sets || !t.reps) return '';
+  const w = parseNum(t.weight);
+  return `${t.sets} × ${t.reps}${w != null ? ` · ${fmtNum(w)} kg` : ''}`;
 }
 
 function startWorkout(planId, dayId, recovery, recoveryPct) {
@@ -149,13 +95,11 @@ function startWorkout(planId, dayId, recovery, recoveryPct) {
   const entries = (day ? day.items : []).map((item) => {
     const ex = DB.exercise(item.exerciseId);
     const cardio = isCardio(ex, item);
-    const sg = suggest(item, ex, recovery);
     return {
       id: DB.uid(), exerciseId: item.exerciseId, name: ex ? ex.name : 'Übung',
       target: { sets: item.sets, reps: item.reps, weight: item.weight, rest: item.rest || defaultRest(ex), note: item.note },
-      suggestion: cardio ? null : sg,
       cardio: cardio ? { device: '', minutes: null, hr: null, done: false } : null,
-      sets: cardio ? [] : Array.from({ length: sg.sets }, () => ({ weight: null, reps: null, rir: null, done: false })),
+      sets: cardio ? [] : Array.from({ length: item.sets || 1 }, () => ({ weight: null, reps: null, rir: null, done: false })),
     };
   });
   // Supersätze: Übung mit "superset" ist mit der nächsten verbunden
@@ -363,7 +307,7 @@ function viewActive() {
     <div class="ex-page ${window._lastIdx == null || window._lastIdx === ci ? '' : window._lastIdx < ci ? 'from-right' : 'from-left'}">
     ${en ? currentHtml(en, ci, a) : '<div class="empty">Keine Übungen. Füge eine über ＋ hinzu.</div>'}
     </div>
-    ${rec && ci === 0 && !doneCount ? `<div class="card rec-card rec-${a.recovery}"><strong>WHOOP ${rec.label}${a.recoveryPct != null ? ' · ' + a.recoveryPct + ' %' : ''}</strong><div class="small">${rec.hint}</div></div>` : ''}
+    ${rec && ci === 0 && !doneCount ? `<div class="card rec-card rec-${a.recovery}"><strong>WHOOP ${rec.label}${a.recoveryPct != null ? ' · ' + a.recoveryPct + ' %' : ''}</strong></div>` : ''}
     <div class="ex-nav">
       <button class="btn" data-act="prev" ${ci === 0 ? 'disabled' : ''}>‹ Zurück</button>
       ${allDone ? '<button class="btn btn-primary" data-act="finish">Training beenden</button>'
@@ -450,12 +394,10 @@ function viewActive() {
     const id = await pickExercise();
     if (!id) return;
     const ex = DB.exercise(id);
-    const item = { exerciseId: id, sets: 3, reps: '8-12', weight: '', rest: defaultRest(ex) };
+    const item = { exerciseId: id, rest: defaultRest(ex) }; // nicht im Plan → keine Vorgaben
     const cardio = isCardio(ex, item);
-    const sg = suggest(item, ex, a.recovery);
     a.entries.push({
       id: DB.uid(), exerciseId: id, name: ex.name, target: { ...item, note: '' },
-      suggestion: cardio ? null : sg,
       cardio: cardio ? { device: '', minutes: null, hr: null, done: false } : null,
       sets: cardio ? [] : Array.from({ length: 3 }, () => ({ weight: null, reps: null, rir: null, done: false })),
     });
@@ -500,9 +442,13 @@ function viewActive() {
       const si = Number(b.dataset.s);
       const set = en.sets[si];
       if (!set.done) {
-        const prev = en.sets[si - 1];
-        if (set.weight == null) set.weight = prev && prev.weight != null ? prev.weight : en.suggestion?.weight ?? null;
-        if (set.reps == null) set.reps = en.suggestion?.reps ?? null;
+        const val = setValues(en, si);
+        if (val.reps == null) { // ohne Planvorgabe müssen die Wdh. eingetragen werden
+          view.querySelector(`input[data-s="${si}"][data-f="reps"]`)?.focus();
+          return;
+        }
+        set.weight = val.weight;
+        set.reps = val.reps;
         set.done = true;
         window._popSet = `${ci}-${si}`;
         if (entryDone(en)) window._popTile = en.id;
@@ -536,14 +482,6 @@ function viewActive() {
         <button class="btn-block" value="cancel">Abbrechen</button>`);
       if (!r) return;
       en.sets[si].rir = r.v === '' ? null : Number(r.v);
-    } else if (act === 'deload') {
-      if (en.suggestion && en.suggestion.weight) {
-        const ex = DB.exercise(en.exerciseId);
-        const lw = snapWeight(ex, Math.round(en.suggestion.weight * 0.9 * 2) / 2);
-        en.suggestion = { ...en.suggestion, weight: lw, reason: 'Deload −10 %' };
-        en.sets.forEach((x) => { if (!x.done) x.weight = null; });
-      }
-      en.deload = true;
     } else if (act === 'drop') {
       const x = en.sets[Number(b.dataset.s)];
       x.drop = !x.drop;
@@ -572,10 +510,9 @@ function viewActive() {
       const ex = DB.exercise(en.exerciseId);
       const t = en.target || {};
       await sheet(`<h2>${esc(en.name)}</h2>
-        <p class="small">Plan: ${esc(t.sets ? t.sets + ' × ' + t.reps : '–')}${t.weight !== '' && t.weight != null ? ' · ' + fmtNum(t.weight) + ' kg' : ''}${t.rest ? ' · Pause ' + fmtRest(t.rest) : ''}</p>
+        <p class="small">Plan: ${esc(planText(t) || '–')}${t.rest ? ' · Pause ' + fmtRest(t.rest) : ''}</p>
         ${t.note ? `<p class="small">${esc(t.note)}</p>` : ''}
         ${equipText(ex) ? `<p class="small muted">${esc(equipText(ex))}</p>` : ''}
-        ${en.suggestion ? `<p class="small suggestion">Vorschlag: ${fmtNum(en.suggestion.weight)} kg × ${en.suggestion.reps} · ${esc(en.suggestion.reason)}</p>` : ''}
         <button class="btn-block" value="cancel">Schließen</button>`);
       return;
     } else if (act === 'history') {
@@ -617,7 +554,6 @@ function viewActive() {
       if (action === 'equip') {
         const ex = DB.exercise(en.exerciseId);
         if (!ex || !(await equipSheet(ex))) return;
-        if (en.suggestion) en.suggestion = suggest({ ...en.target, exerciseId: en.exerciseId }, ex, a.recovery);
       }
       if (action === 'swap' && !(await swapExercise(a, ci))) return;
     } else return;
@@ -663,7 +599,7 @@ async function swapExercise(a, ci) {
     return top ? `zuletzt ${fmtNum(top.weight)} kg × ${top.reps}` : '';
   };
   const r = await sheet(`<h2>${esc(en.name)} tauschen</h2>
-    <p class="muted small">Gerät besetzt? Alternativen für dieselben Muskeln. Sätze und Wdh. bleiben, der Vorschlag kommt aus dem Verlauf der neuen Übung.</p>
+    <p class="muted small">Gerät besetzt? Alternativen für dieselben Muskeln. Sätze und Wdh. bleiben, das Gewicht trägst du selbst ein.</p>
     <div class="picker-list swap-list">
       ${cands.map((c) => `<button type="button" data-id="${c.e.id}"><span>${esc(c.e.name)}</span><small class="muted">${esc(lastShort(c.last))}</small></button>`).join('')
         || '<p class="muted small">Keine passende Alternative gefunden.</p>'}
@@ -684,14 +620,13 @@ async function swapExercise(a, ci) {
   const nex = DB.exercise(id);
   if (!nex || id === en.exerciseId) return false;
 
-  // Ohne Verlauf der neuen Übung passt das Plangewicht der alten nicht → leer lassen
-  const target = { ...(en.target || {}), weight: lastEntry(id) ? (en.target || {}).weight : '' };
+  // Das Plangewicht gilt nur für die alte Übung → leer lassen
+  const target = { ...(en.target || {}), weight: '' };
   const cardio = isCardio(nex, target);
-  const sg = cardio ? null : suggest({ ...target, exerciseId: id }, nex, a.recovery);
   const done = en.sets.filter((x) => x.done);
   const openCount = Math.max(1, en.sets.length - done.length);
   const fresh = {
-    exerciseId: id, name: nex.name, swappedFrom: en.swappedFrom || en.name, target, suggestion: sg,
+    exerciseId: id, name: nex.name, swappedFrom: en.swappedFrom || en.name, target,
     cardio: cardio ? { device: '', minutes: null, hr: null, done: false } : null,
     sets: cardio ? [] : Array.from({ length: openCount }, () => ({ weight: null, reps: null, rir: null, done: false })),
   };
@@ -702,11 +637,10 @@ async function swapExercise(a, ci) {
     a.current = ci + 1;
   } else {
     Object.assign(en, fresh);
-    if (!cardio) delete en.deload;
   }
   if (r.keep && item) {
     item.exerciseId = id;
-    if (!lastEntry(id)) item.weight = '';
+    item.weight = '';
   }
   return true;
 }
@@ -726,12 +660,15 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && DB.get().active && location.hash.startsWith('#/workout')) keepAwake(true);
 });
 
+// Werte, die beim Abhaken gespeichert werden: Eingabe, sonst Gewicht des vorigen Satzes, sonst Planwert
+function setValues(en, si) {
+  const x = en.sets[si], prev = en.sets[si - 1], pv = planValues(en.target);
+  return { weight: x.weight ?? (prev && prev.weight) ?? pv.weight, reps: x.reps ?? pv.reps };
+}
 // Einhand-Knopf: nächster offener Satz mit den Werten, die beim Abhaken gespeichert würden
 const quickSet = (en) => (!en || en.cardio ? -1 : en.sets.findIndex((x) => !x.done));
 function quickLabel(en) {
-  const si = quickSet(en), x = en.sets[si], prev = en.sets[si - 1], sg = en.suggestion || {};
-  const w = x.weight != null ? x.weight : prev && prev.weight != null ? prev.weight : sg.weight;
-  const r = x.reps != null ? x.reps : sg.reps;
+  const si = quickSet(en), { weight: w, reps: r } = setValues(en, si);
   const val = [w != null && w !== '' ? fmtNum(w) + ' kg' : '', r != null ? r + ' Wdh' : ''].filter(Boolean).join(' × ');
   return `<span class="qd-check">✓</span><span><strong>Satz ${si + 1} fertig</strong>${val ? `<small>${val}</small>` : ''}</span>`;
 }
@@ -756,7 +693,7 @@ function currentHtml(en, ei, a) {
       ${en.cardio ? '' : '<button class="chip" data-act="equip">⚖︎ Gewichte</button>'}
     </div><button class="chip chip-more" data-act="menu" aria-label="Mehr">•••</button></div>`;
   const head = `<div class="ex-head"><div class="ex-title">${esc(title)}</div><div class="ex-sub">${esc(sub)}</div>
-    <div class="muted small">${a.entries.length > 1 ? `Übung ${ei + 1} von ${a.entries.length} · ` : ''}Plan ${esc(t.sets ? t.sets + ' × ' + t.reps : '')}${t.note ? ' · ' + esc(t.note) : ''}</div>
+    <div class="muted small">${a.entries.length > 1 ? `Übung ${ei + 1} von ${a.entries.length} · ` : ''}${[planText(t) ? (en.cardio ? 'Plan ' + planText(t) : '') : 'Nicht im Plan', t.note].filter(Boolean).map(esc).join(' · ')}</div>
     ${en.ss ? `<div class="ss-hint">⛓ Supersatz mit ${ssMembers(a, en).filter((i) => i !== ei).map((i) => esc(a.entries[i].name)).join(', ')}</div>` : ''}
     ${ex && ex.note ? `<div class="ex-note">📌 ${esc(ex.note)}</div>` : ''}
     ${typeof goalLineHtml === 'function' ? goalLineHtml(en.exerciseId) : ''}</div>`;
@@ -771,19 +708,16 @@ function currentHtml(en, ei, a) {
       </div>
       <button class="btn-block ${c.done ? 'btn-good' : 'btn-primary'}" data-act="cardio-done">${c.done ? '✓ Erledigt' : 'Als erledigt markieren'}</button></div>`;
   }
-  const sg = en.suggestion;
+  const pv = planValues(t);
   const last = lastText(en.exerciseId);
-  const stg = typeof stagnation === 'function' ? stagnation(en.exerciseId) : null;
   return `${head}${chips}
-    ${stg && !en.deload ? stagnationHtml(stg, true) : ''}
-    ${en.deload ? '<div class="stag-box small">Deload aktiv: Gewicht −10 % für heute.</div>' : ''}
-    ${last || sg ? `<div class="hint-box">${last ? `<div>${esc(last)}</div>` : ''}${sg ? `<div class="suggestion">Vorschlag: ${fmtNum(sg.weight)} kg × ${sg.reps}${sg.reason ? ' · ' + esc(sg.reason) : ''}</div>` : ''}</div>` : ''}
+    ${planText(t) || last ? `<div class="hint-box">${planText(t) ? `<div class="plan-line">Plan: ${esc(planText(t))}</div>` : ''}${last ? `<div>${esc(last)}</div>` : ''}</div>` : ''}
     <div class="card set-card">
       <div class="set-grid set-head"><span>#</span><span>Wdh.</span><span>KG${kind === 'dumbbell' ? '<small>pro Seite</small>' : ''}</span><span>RIR</span><span></span></div>
       ${en.sets.map((x, si) => `<div class="set-grid ${x.done ? 'set-done' : ''} ${window._popSet === `${ei}-${si}` ? 'pop' : ''}">
         <button class="set-no ${x.drop ? 'drop' : ''}" data-act="drop" data-s="${si}" aria-label="Dropsatz umschalten">${x.drop ? 'D' : si + 1}</button>
-        <input data-e="${ei}" data-s="${si}" data-f="reps" inputmode="numeric" value="${fmtNum(x.reps)}" placeholder="${sg ? sg.reps : ''}">
-        <input data-e="${ei}" data-s="${si}" data-f="weight" inputmode="decimal" value="${fmtNum(x.weight)}" placeholder="${fmtNum(sg ? sg.weight : '')}">
+        <input data-e="${ei}" data-s="${si}" data-f="reps" inputmode="numeric" value="${fmtNum(x.reps)}" placeholder="${pv.reps ?? ''}">
+        <input data-e="${ei}" data-s="${si}" data-f="weight" inputmode="decimal" value="${fmtNum(x.weight)}" placeholder="${fmtNum(pv.weight)}">
         <button class="rir ${x.rir != null ? 'set' : ''}" data-act="rir" data-s="${si}" aria-label="RIR">${x.rir != null ? x.rir : '–'}</button>
         <button class="check" data-act="done" data-s="${si}" aria-label="Satz erledigt">✓</button>
       </div>`).join('')}

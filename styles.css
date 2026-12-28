@@ -110,7 +110,7 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 .btn-good { background: var(--good); color: #0b2516; }
 .entry-done { outline: 1px solid rgba(60,207,122,.5); }
 .last-time { color: var(--muted); margin-top: 4px; }
-.suggestion { color: var(--accent); margin-top: 2px; }
+.plan-line { color: var(--accent); margin-bottom: 2px; }
 .recovery-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
 .recovery-pick button { display: flex; flex-direction: column; align-items: center; padding: 14px 4px; }
 .recovery-pick span { font-size: 12px; opacity: .85; }
