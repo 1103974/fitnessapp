@@ -536,6 +536,11 @@ function viewActive() {
       const last = en.sets[en.sets.length - 1];
       en.sets.push({ weight: last ? last.weight : null, reps: null, rir: null, done: false });
     } else if (act === 'del-set') {
+      const x = en.sets[en.sets.length - 1];
+      if (x && x.done) {
+        const val = [x.weight != null ? fmtNum(x.weight) + ' kg' : '', x.reps != null ? x.reps + ' Wdh' : ''].filter(Boolean).join(' × ');
+        if (!(await confirmSheet(`Satz ${en.sets.length} ist abgehakt${val ? ` (${val})` : ''}. Trotzdem löschen?`))) return;
+      }
       en.sets.pop();
     } else if (act === 'cardio-done') {
       en.cardio.done = !en.cardio.done;
