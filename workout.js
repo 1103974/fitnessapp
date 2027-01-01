@@ -72,20 +72,59 @@ function lastEntry(exerciseId) {
   return null;
 }
 
-// Vorgaben aus dem Plan, unverändert und ohne eigene Berechnung.
-// reps = Zielwert aus der Plan-Notiz („Ziel 9 Wdh“ oder „Ziel 97,5–100 kg × 8“), sonst das untere Ende des Bereichs.
+// Letzte Einheit dieser Übung am selben Trainingstag (Vergleich zur Vorwoche). Dieselbe Übung kann
+// an mehreren Tagen mit anderen Vorgaben stehen, z. B. Brustpresse an Upper und Push.
+const sameDay = (w, v) => !!w && !!v && ((w.dayId && w.dayId === v.dayId) || (!!w.dayName && w.dayName === v.dayName));
+function lastSameDay(exerciseId, a) {
+  const ws = DB.get().workouts;
+  for (let i = ws.length - 1; i >= 0; i--) {
+    if (!sameDay(ws[i], a)) continue;
+    const e = ws[i].entries.find((x) => x.exerciseId === exerciseId && x.sets.some((s) => s.done));
+    if (e) return { workout: ws[i], entry: e };
+  }
+  return null;
+}
+
+// Vorgaben aus dem Plan. target = eindeutiger Zielwert („Ziel 9 Wdh“, „Ziel 97,5–100 kg × 8“ oder feste Wdh. wie „10“);
+// steht nur ein Bereich im Plan, ist target null und low/high sind seine Grenzen.
 function planValues(target) {
   const t = target || {};
-  const note = String(t.note || '');
-  const m = note.match(/Ziel\s+(\d+)\s*Wdh/) || note.match(/Ziel\s+[\d.,–-]+\s*kg\s*[×x]\s*(\d+)/)
-    || String(t.reps ?? '').match(/(\d+)/);
-  return { weight: parseNum(t.weight), reps: m ? Number(m[1]) : null };
+  const note = String(t.note || ''), reps = String(t.reps ?? '');
+  const m = note.match(/Ziel:?\s+(?:\d+\s*[-–]\s*)?(\d+)\s*(?:Wdh|Wiederh)/i) || note.match(/Ziel:?\s+[\d.,–-]+\s*kg\s*[×x]\s*(\d+)/i);
+  const range = reps.match(/(\d+)\s*[-–]\s*(\d+)/), fix = reps.match(/\d+/);
+  const goal = m ? Number(m[1]) : !range && fix ? Number(fix[0]) : null;
+  return { weight: parseNum(t.weight), target: goal, low: range ? Number(range[1]) : null, high: range ? Number(range[2]) : null };
+}
+
+// Vorgabe für einen Satz: Der Plan hat Vorrang. Nennt er nur einen Wdh-Bereich, gelten die Wdh. der
+// Vorwoche (gleicher Trainingstag, gleicher Satz), nie unter dem Bereich. Ohne Vorwoche: oberes Ende.
+function setTarget(en, si) {
+  const pv = planValues(en.target);
+  const out = { weight: pv.weight, reps: pv.target };
+  const inPlan = !!(en.target && en.target.sets);
+  const l = inPlan ? lastSameDay(en.exerciseId, DB.get().active) : null;
+  const sets = l ? l.entry.sets.filter((x) => x.done && !x.drop) : [];
+  const prev = sets[Math.min(si, sets.length - 1)];
+  // Nach einem Tausch trägt Markus das Gewicht selbst ein
+  if (out.weight == null && prev && !en.swappedFrom) out.weight = prev.weight ?? null;
+  if (out.reps == null) {
+    out.reps = pv.high;
+    if (prev && prev.reps != null) {
+      out.reps = Math.max(prev.reps, pv.low ?? 0);
+      // Mehr Gewicht als letztes Mal: nicht über den geplanten Bereich hinaus
+      if (pv.high != null && pv.weight != null && pv.weight > (prev.weight ?? 0)) out.reps = Math.min(out.reps, pv.high);
+    }
+  }
+  return out;
 }
 function planText(target) {
   const t = target || {};
   if (!t.sets || !t.reps) return '';
   const w = parseNum(t.weight);
-  return `${t.sets} × ${t.reps}${w != null ? ` · ${fmtNum(w)} kg` : ''}`;
+  const { target: goal, high } = planValues(t);
+  // Zielwert nach vorne, der Bereich steht nur noch dahinter
+  const reps = goal != null && high != null && !/min/i.test(String(t.reps)) ? `${goal} Wdh. (Bereich ${t.reps})` : t.reps;
+  return `${t.sets} × ${reps}${w != null ? ` · ${fmtNum(w)} kg` : ''}`;
 }
 
 function startWorkout(planId, dayId, recovery, recoveryPct) {
@@ -497,6 +536,11 @@ function viewActive() {
       const last = en.sets[en.sets.length - 1];
       en.sets.push({ weight: last ? last.weight : null, reps: null, rir: null, done: false });
     } else if (act === 'del-set') {
+      const x = en.sets[en.sets.length - 1];
+      if (x && x.done) {
+        const val = [x.weight != null ? fmtNum(x.weight) + ' kg' : '', x.reps != null ? x.reps + ' Wdh' : ''].filter(Boolean).join(' × ');
+        if (!(await confirmSheet(`Satz ${en.sets.length} ist abgehakt${val ? ` (${val})` : ''}. Trotzdem löschen?`))) return;
+      }
       en.sets.pop();
     } else if (act === 'cardio-done') {
       en.cardio.done = !en.cardio.done;
@@ -660,9 +704,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && DB.get().active && location.hash.startsWith('#/workout')) keepAwake(true);
 });
 
-// Werte, die beim Abhaken gespeichert werden: Eingabe, sonst Gewicht des vorigen Satzes, sonst Planwert
+// Werte, die beim Abhaken gespeichert werden: Eingabe, sonst Gewicht des vorigen Satzes, sonst Vorgabe
 function setValues(en, si) {
-  const x = en.sets[si], prev = en.sets[si - 1], pv = planValues(en.target);
+  const x = en.sets[si], prev = en.sets[si - 1], pv = setTarget(en, si);
   return { weight: x.weight ?? (prev && prev.weight) ?? pv.weight, reps: x.reps ?? pv.reps };
 }
 // Einhand-Knopf: nächster offener Satz mit den Werten, die beim Abhaken gespeichert würden
@@ -708,19 +752,18 @@ function currentHtml(en, ei, a) {
       </div>
       <button class="btn-block ${c.done ? 'btn-good' : 'btn-primary'}" data-act="cardio-done">${c.done ? '✓ Erledigt' : 'Als erledigt markieren'}</button></div>`;
   }
-  const pv = planValues(t);
-  const last = lastText(en.exerciseId);
+  const last = lastText(en.exerciseId, a);
   return `${head}${chips}
     ${planText(t) || last ? `<div class="hint-box">${planText(t) ? `<div class="plan-line">Plan: ${esc(planText(t))}</div>` : ''}${last ? `<div>${esc(last)}</div>` : ''}</div>` : ''}
     <div class="card set-card">
       <div class="set-grid set-head"><span>#</span><span>Wdh.</span><span>KG${kind === 'dumbbell' ? '<small>pro Seite</small>' : ''}</span><span>RIR</span><span></span></div>
-      ${en.sets.map((x, si) => `<div class="set-grid ${x.done ? 'set-done' : ''} ${window._popSet === `${ei}-${si}` ? 'pop' : ''}">
+      ${en.sets.map((x, si) => { const pv = setTarget(en, si); return `<div class="set-grid ${x.done ? 'set-done' : ''} ${window._popSet === `${ei}-${si}` ? 'pop' : ''}">
         <button class="set-no ${x.drop ? 'drop' : ''}" data-act="drop" data-s="${si}" aria-label="Dropsatz umschalten">${x.drop ? 'D' : si + 1}</button>
         <input data-e="${ei}" data-s="${si}" data-f="reps" inputmode="numeric" value="${fmtNum(x.reps)}" placeholder="${pv.reps ?? ''}">
         <input data-e="${ei}" data-s="${si}" data-f="weight" inputmode="decimal" value="${fmtNum(x.weight)}" placeholder="${fmtNum(pv.weight)}">
         <button class="rir ${x.rir != null ? 'set' : ''}" data-act="rir" data-s="${si}" aria-label="RIR">${x.rir != null ? x.rir : '–'}</button>
         <button class="check" data-act="done" data-s="${si}" aria-label="Satz erledigt">✓</button>
-      </div>`).join('')}
+      </div>`; }).join('')}
       <div class="row set-btns">
         <button data-act="del-set" ${en.sets.length ? '' : 'disabled'}>−</button>
         <button data-act="add-set">+</button>
@@ -826,11 +869,12 @@ function elapsed(iso) {
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
 }
 
-function lastText(exerciseId) {
-  const l = lastEntry(exerciseId);
+function lastText(exerciseId, a) {
+  const same = lastSameDay(exerciseId, a);
+  const l = same || lastEntry(exerciseId); // sonst anderer Tag, dann mit Tagesnamen
   if (!l) return '';
   const d = new Date(l.workout.startedAt).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
   const sets = l.entry.sets.filter((x) => x.done).map((x) => `${x.drop ? 'D ' : ''}${fmtNum(x.weight)}×${x.reps}${x.rir != null ? ' @' + x.rir : ''}`).join(', ');
-  return `Letztes Mal (${d}): ${sets}`;
+  return `Letztes Mal (${same ? '' : l.workout.dayName + ', '}${d}): ${sets}`;
 }
 

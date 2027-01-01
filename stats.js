@@ -23,8 +23,9 @@ function workoutStats(w) {
   return { volume, sets, reps, min };
 }
 
-// Bisherige Bestwerte einer Übung vor einem Zeitpunkt
-function priorBests(exerciseId, beforeIso) {
+// Bisherige Bestwerte einer Übung vor einem Training; last = letzte Einheit am selben Trainingstag, sonst die letzte überhaupt
+function priorBests(exerciseId, cur) {
+  const beforeIso = cur.startedAt;
   let maxW = 0, best = 0, volume = 0, seen = false, last = null;
   for (const w of DB.get().workouts) {
     if (w.startedAt >= beforeIso) continue;
@@ -33,7 +34,8 @@ function priorBests(exerciseId, beforeIso) {
       const st = entryStats(en);
       seen = true;
       maxW = Math.max(maxW, st.maxW); best = Math.max(best, st.best); volume = Math.max(volume, st.volume);
-      if (!last || w.startedAt > last.at) last = { at: w.startedAt, st };
+      const same = sameDay(w, cur);
+      if (!last || (same && !last.same) || (same === last.same && w.startedAt > last.at)) last = { at: w.startedAt, st, same };
     }
   }
   return seen ? { maxW, best, volume, last } : null;
@@ -46,7 +48,7 @@ function analyzeWorkout(w) {
   for (const en of w.entries) {
     if (en.cardio || !en.sets.length) continue;
     const st = entryStats(en);
-    const prior = priorBests(en.exerciseId, w.startedAt);
+    const prior = priorBests(en.exerciseId, w);
     const prs = [];
     if (prior) {
       if (st.maxW > prior.maxW) prs.push('Gewicht');
